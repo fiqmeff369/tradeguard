@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, html, io, json, tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 import numpy as np
 import pandas as pd
@@ -146,7 +147,10 @@ elif page=="ONNX Inspector":
     model=st.file_uploader("Choose an ONNX model",type="onnx",key="onnx-model")
     if model:
         try:
-            with tempfile.NamedTemporaryFile(suffix=".onnx") as temp: temp.write(model.getvalue()); temp.flush(); info=inspect_onnx(temp.name)
+            with tempfile.TemporaryDirectory() as folder:
+                model_path = Path(folder) / "uploaded-model.onnx"
+                model_path.write_bytes(model.getvalue())
+                info = inspect_onnx(str(model_path))
             a,b,c=st.columns(3); a.metric("Graph nodes",info["node_count"]); b.metric("Initializers",info["initializer_count"]); c.metric("Opset imports",len(info["opset_imports"]))
             x,y=st.columns(2)
             with x: st.markdown("**Inputs**"); st.dataframe(pd.DataFrame(info["inputs"]),use_container_width=True,hide_index=True)
@@ -159,7 +163,10 @@ elif page=="ONNX Inspector":
             input_file=st.file_uploader("Input tensors (.npz)",type="npz",key="onnx-inputs"); ref_file=st.file_uploader("Reference outputs (.npz, optional)",type="npz",key="onnx-reference")
             if st.button("Run ONNX inference",type="primary",disabled=input_file is None):
                 with np.load(io.BytesIO(input_file.getvalue()),allow_pickle=False) as archive: inputs={name:archive[name] for name in archive.files}
-                with tempfile.NamedTemporaryFile(suffix=".onnx") as temp: temp.write(model.getvalue()); temp.flush(); outputs=run_onnx(temp.name,inputs)
+                with tempfile.TemporaryDirectory() as folder:
+                    model_path = Path(folder) / "uploaded-model.onnx"
+                    model_path.write_bytes(model.getvalue())
+                    outputs = run_onnx(str(model_path), inputs)
                 summary={name:{"shape":list(value.shape),"dtype":str(value.dtype),"finite":bool(np.isfinite(value).all())} for name,value in outputs.items()}; payload={"model":model.name,"inputs":{name:{"shape":list(value.shape),"dtype":str(value.dtype)} for name,value in inputs.items()},"outputs":summary}; level="PASS" if all(x["finite"] for x in summary.values()) else "FAIL"
                 if ref_file:
                     with np.load(io.BytesIO(ref_file.getvalue()),allow_pickle=False) as archive: reference={name:archive[name] for name in archive.files}
