@@ -23,3 +23,8 @@ Thumbs.db
 
 # Streamlit secrets should never be committed
 .streamlit/secrets.toml
+
+# Native desktop packaging
+build/
+dist/
+*.spec
