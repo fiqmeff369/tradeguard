@@ -1,525 +1,569 @@
-"""Native TradeGuard Studio desktop application.
-
-This application processes selected market-data and model files locally.
-"""
+"""TradeGuard Studio — project-first native desktop application."""
 from __future__ import annotations
 
-import html
 import json
-import os
-import sys
-import traceback
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from tkinter import filedialog, messagebox
 from typing import Any
 
 import customtkinter as ctk
-import pandas as pd
-from tkinter import filedialog, messagebox
 
-from tradeguard.data import validate_mtf_alignment, validate_ohlcv
-from tradeguard.execution import ExecutionConfig, Quote, simulate_round_trip
-from tradeguard.onnx_tools import inspect_onnx
+from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.2.0"
-ACCENT = "#4C9A78"
-PANEL = "#202A25"
-MUTED = "#9BAAA1"
+APP_VERSION = "0.3.0"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
+BG = "#111814"
+SURFACE = "#18221C"
+CARD = "#1D2A22"
+CARD_ALT = "#222F27"
+BORDER = "#304238"
+TEXT = "#EDF3EE"
+MUTED = "#9BAAA0"
+GREEN = "#69B58A"
+GREEN_DARK = "#2D6948"
+YELLOW = "#D4A65C"
+RED = "#D97770"
+GREY = "#A1AAA4"
 
-def _guess(columns: list[str], candidates: tuple[str, ...], fallback: str | None = None) -> str:
-    lookup = {str(column).lower(): column for column in columns}
-    return next((lookup[key] for key in candidates if key in lookup), fallback or (columns[0] if columns else ""))
+
+def _json_text(value: Any) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False, default=str)
 
 
-def _safe_json(data: Any) -> str:
-    return json.dumps(data, indent=2, ensure_ascii=False, default=str)
+def _status_color(status: str) -> str:
+    return {
+        "PASS": GREEN,
+        "WARNING": YELLOW,
+        "FAIL": RED,
+        "NOT RUN": GREY,
+        "REVIEW": YELLOW,
+    }.get(status, MUTED)
 
 
 class TradeGuardDesktop(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
-        self.title(f"{APP_NAME} {APP_VERSION}")
-        self.geometry("1240x820")
-        self.minsize(1040, 680)
-        self.configure(fg_color="#141A17")
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("green")
 
-        self.records: list[dict[str, Any]] = self._load_records()
-        self.current_report: dict[str, Any] | None = None
-        self.pages: dict[str, ctk.CTkFrame] = {}
+        self.title(f"{APP_NAME} {APP_VERSION}")
+        self.geometry("1320x860")
+        self.minsize(1100, 740)
+        self.configure(fg_color=BG)
+
+        self.project_path: Path | None = None
+        self.project_scan: dict[str, Any] | None = None
+        self.current_audit: dict[str, Any] | None = None
+        self.records = self._load_records()
+        self.page_frames: dict[str, ctk.CTkFrame] = {}
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
         self._build_sidebar()
-        self.content = ctk.CTkFrame(self, fg_color="#171F1B", corner_radius=0)
-        self.content.grid(row=0, column=1, sticky="nsew")
-        self.content.grid_rowconfigure(1, weight=1)
-        self.content.grid_columnconfigure(0, weight=1)
-        self._build_header()
+        self.main = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        self.main.grid(row=0, column=1, sticky="nsew")
+        self.main.grid_columnconfigure(0, weight=1)
+        self.main.grid_rowconfigure(1, weight=1)
+        self._build_topbar()
         self._build_pages()
-        self.show_page("Overview")
+        self.show_page("Quick Audit")
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
+    # ------------------------------------------------------------------ storage
     def _load_records(self) -> list[dict[str, Any]]:
         try:
             if REPORT_FILE.exists():
-                content = json.loads(REPORT_FILE.read_text(encoding="utf-8"))
-                return content if isinstance(content, list) else []
+                data = json.loads(REPORT_FILE.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return data[:100]
         except (OSError, json.JSONDecodeError):
             pass
         return []
 
     def _save_records(self) -> None:
         REPORT_DIR.mkdir(parents=True, exist_ok=True)
-        REPORT_FILE.write_text(_safe_json(self.records[-100:]), encoding="utf-8")
+        REPORT_FILE.write_text(_json_text(self.records[:100]), encoding="utf-8")
 
-    def _record(self, title: str, payload: dict[str, Any], status: str) -> None:
-        item = {
-            "title": title,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "status": status,
-            "payload": payload,
-        }
-        self.records.insert(0, item)
+    def _save_audit(self, audit: dict[str, Any]) -> None:
+        self.records.insert(0, audit)
         self.records = self.records[:100]
-        self.current_report = item
-        try:
-            self._save_records()
-        except OSError as exc:
-            messagebox.showwarning("Report history", f"The check completed, but history could not be saved: {exc}")
+        self.current_audit = audit
+        self._save_records()
 
+    # ------------------------------------------------------------------ shell
     def _build_sidebar(self) -> None:
-        side = ctk.CTkFrame(self, width=230, corner_radius=0, fg_color="#101713")
-        side.grid(row=0, column=0, sticky="nsew")
-        side.grid_propagate(False)
-        side.grid_rowconfigure(8, weight=1)
-        ctk.CTkLabel(side, text="TRADEGUARD", font=ctk.CTkFont(size=23, weight="bold"),
-                     text_color="#E7F0EA").grid(row=0, column=0, padx=22, pady=(28, 2), sticky="w")
-        ctk.CTkLabel(side, text="STUDIO  /  TRADING SYSTEMS", font=ctk.CTkFont(size=10, weight="bold"),
-                     text_color="#86A392").grid(row=1, column=0, padx=23, pady=(0, 30), sticky="w")
+        sidebar = ctk.CTkFrame(self, width=248, fg_color="#0D130F", corner_radius=0)
+        sidebar.grid(row=0, column=0, sticky="nsew")
+        sidebar.grid_propagate(False)
+        sidebar.grid_rowconfigure(7, weight=1)
+
+        ctk.CTkLabel(
+            sidebar, text="TRADEGUARD", text_color=TEXT,
+            font=ctk.CTkFont(size=23, weight="bold")
+        ).grid(row=0, column=0, padx=22, pady=(28, 2), sticky="w")
+        ctk.CTkLabel(
+            sidebar, text="STUDIO  /  PROJECT AUDIT", text_color="#85A28E",
+            font=ctk.CTkFont(size=9, weight="bold")
+        ).grid(row=1, column=0, padx=23, pady=(0, 28), sticky="w")
+
         self.nav_buttons: dict[str, ctk.CTkButton] = {}
-        nav_items = [
-            ("Overview", "Overview"),
-            ("Data Integrity", "Data Integrity"),
-            ("ONNX Inspector", "ONNX Inspector"),
-            ("Execution Simulator", "Execution Simulator"),
-            ("Audit Reports", "Audit Reports"),
+        nav = [
+            ("Quick Audit", "◈   Quick Audit"),
+            ("Reports", "▤   Audit Reports"),
+            ("Capabilities", "◎   What TradeGuard checks"),
         ]
-        for index, (name, label) in enumerate(nav_items, start=2):
+        for index, (key, label) in enumerate(nav, start=2):
             button = ctk.CTkButton(
-                side, text=label, anchor="w", height=43, corner_radius=7,
-                fg_color="transparent", hover_color="#26372E",
-                text_color="#D8E3DC", font=ctk.CTkFont(size=13, weight="bold"),
-                command=lambda page=name: self.show_page(page)
+                sidebar, text=label, anchor="w", height=43, corner_radius=7,
+                fg_color="transparent", hover_color="#24362A", text_color="#DCE8DF",
+                font=ctk.CTkFont(size=12, weight="bold"),
+                command=lambda page=key: self.show_page(page),
             )
             button.grid(row=index, column=0, padx=13, pady=4, sticky="ew")
-            self.nav_buttons[name] = button
-        ctk.CTkFrame(side, height=1, fg_color="#2A3830").grid(row=7, column=0, padx=16, pady=18, sticky="ew")
-        support = ctk.CTkFrame(side, fg_color="#1B2821", corner_radius=9)
-        support.grid(row=9, column=0, padx=13, pady=16, sticky="ew")
-        ctk.CTkLabel(support, text="SUPPORT THE PROJECT", text_color="#9CAF9F",
-                     font=ctk.CTkFont(size=9, weight="bold")).pack(anchor="w", padx=12, pady=(12, 3))
-        ctk.CTkLabel(support, text="Traktir kopi ☕", text_color="#F2F5F2",
-                     font=ctk.CTkFont(size=15, weight="bold")).pack(anchor="w", padx=12)
-        ctk.CTkLabel(support, text="DANA  085947305271", text_color="#B5C7BA",
-                     font=ctk.CTkFont(size=11)).pack(anchor="w", padx=12, pady=(4, 12))
-        ctk.CTkLabel(side, text=f"Open source  ·  MIT  ·  v{APP_VERSION}",
-                     text_color="#74857A", font=ctk.CTkFont(size=10)).grid(row=10, column=0, padx=16, pady=(0, 14))
+            self.nav_buttons[key] = button
 
-    def _build_header(self) -> None:
-        bar = ctk.CTkFrame(self.content, fg_color="#1B2420", corner_radius=0, height=64)
-        bar.grid(row=0, column=0, sticky="ew")
-        bar.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(bar, text="LOCAL WORKSPACE", text_color="#91A398",
-                     font=ctk.CTkFont(size=10, weight="bold")).grid(row=0, column=0, padx=28, pady=21, sticky="w")
-        ctk.CTkLabel(bar, text="Files stay on this computer  ·  No broker connection",
-                     text_color="#87968D", font=ctk.CTkFont(size=10)).grid(row=0, column=1, padx=25, pady=21, sticky="e")
+        ctk.CTkFrame(sidebar, height=1, fg_color=BORDER).grid(
+            row=6, column=0, padx=17, pady=18, sticky="ew"
+        )
+        support = ctk.CTkFrame(sidebar, fg_color="#1A2820", corner_radius=9)
+        support.grid(row=8, column=0, padx=13, pady=(12, 10), sticky="ew")
+        ctk.CTkLabel(
+            support, text="SUPPORT OPEN SOURCE", text_color="#98AE9F",
+            font=ctk.CTkFont(size=9, weight="bold")
+        ).pack(anchor="w", padx=12, pady=(12, 3))
+        ctk.CTkLabel(
+            support, text="Traktir kopi  ☕", text_color=TEXT,
+            font=ctk.CTkFont(size=14, weight="bold")
+        ).pack(anchor="w", padx=12)
+        ctk.CTkLabel(
+            support, text="DANA  085947305271", text_color="#B9C9BE",
+            font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=12, pady=(4, 12))
+        ctk.CTkLabel(
+            sidebar, text=f"Open source  ·  MIT  ·  v{APP_VERSION}",
+            text_color="#738379", font=ctk.CTkFont(size=9)
+        ).grid(row=9, column=0, padx=12, pady=(0, 15))
+
+    def _build_topbar(self) -> None:
+        top = ctk.CTkFrame(self.main, height=58, fg_color="#17211B", corner_radius=0)
+        top.grid(row=0, column=0, sticky="ew")
+        top.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            top, text="LOCAL WORKSPACE", text_color="#9DAFA2",
+            font=ctk.CTkFont(size=9, weight="bold")
+        ).grid(row=0, column=0, padx=27, pady=19, sticky="w")
+        ctk.CTkLabel(
+            top, text="Your files stay on this computer",
+            text_color="#84958A", font=ctk.CTkFont(size=10)
+        ).grid(row=0, column=1, padx=24, pady=19, sticky="e")
 
     def _build_pages(self) -> None:
-        self.pages["Overview"] = self._overview_page()
-        self.pages["Data Integrity"] = self._data_page()
-        self.pages["ONNX Inspector"] = self._onnx_page()
-        self.pages["Execution Simulator"] = self._execution_page()
-        self.pages["Audit Reports"] = self._reports_page()
-
-    def _page_frame(self) -> ctk.CTkScrollableFrame:
-        return ctk.CTkScrollableFrame(self.content, fg_color="transparent", corner_radius=0)
-    
-    def _title(self, page: ctk.CTkFrame, eyebrow: str, title: str, description: str) -> None:
-        ctk.CTkLabel(page, text=eyebrow.upper(), text_color="#79B493",
-                     font=ctk.CTkFont(size=10, weight="bold")).pack(anchor="w", padx=28, pady=(27, 7))
-        ctk.CTkLabel(page, text=title, text_color="#F0F5F1",
-                     font=ctk.CTkFont(size=29, weight="bold")).pack(anchor="w", padx=28)
-        ctk.CTkLabel(page, text=description, text_color=MUTED,
-                     font=ctk.CTkFont(size=12), wraplength=900, justify="left").pack(anchor="w", padx=28, pady=(7, 20))
-
-    def _card(self, parent: ctk.CTkFrame, title: str, note: str = "") -> ctk.CTkFrame:
-        card = ctk.CTkFrame(parent, fg_color=PANEL, corner_radius=10, border_width=1, border_color="#2B3931")
-        card.pack(fill="x", padx=28, pady=(0, 15))
-        ctk.CTkLabel(card, text=title, text_color="#E8F0EA",
-                     font=ctk.CTkFont(size=15, weight="bold")).pack(anchor="w", padx=18, pady=(15, 2))
-        if note:
-            ctk.CTkLabel(card, text=note, text_color=MUTED, font=ctk.CTkFont(size=11),
-                         wraplength=860, justify="left").pack(anchor="w", padx=18, pady=(0, 12))
-        return card
-
-    def _button(self, parent: ctk.CTkFrame, text: str, command, *, width: int = 180) -> ctk.CTkButton:
-        button = ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
-                               fg_color=ACCENT, hover_color="#3C8062", text_color="#FFFFFF",
-                               font=ctk.CTkFont(size=12, weight="bold"), corner_radius=6)
-        return button
+        self.page_frames["Quick Audit"] = self._quick_audit_page()
+        self.page_frames["Reports"] = self._reports_page()
+        self.page_frames["Capabilities"] = self._capabilities_page()
 
     def show_page(self, name: str) -> None:
-        for page in self.pages.values():
-            page.grid_forget()
-        self.pages[name].grid(row=1, column=0, sticky="nsew")
+        for frame in self.page_frames.values():
+            frame.grid_forget()
+        self.page_frames[name].grid(row=1, column=0, sticky="nsew")
         for key, button in self.nav_buttons.items():
             button.configure(fg_color="#294637" if key == name else "transparent")
         self.title(f"{APP_NAME} — {name}")
+        if name == "Reports":
+            self._refresh_reports()
 
-    def _overview_page(self) -> ctk.CTkFrame:
-        page = self._page_frame()
-        self._title(page, "Trading systems verification", "TradeGuard Studio",
-                    "Inspect market data, review ONNX models and estimate execution costs — without writing commands.")
-        grid = ctk.CTkFrame(page, fg_color="transparent")
-        grid.pack(fill="x", padx=28, pady=(0, 14))
-        for column in range(2):
-            grid.grid_columnconfigure(column, weight=1)
-        items = [
-            ("01  /  DATA INTEGRITY", "Check OHLCV candles and multi-timeframe data availability.", "Data Integrity"),
-            ("02  /  ONNX INSPECTOR", "Inspect model inputs, outputs, tensor shapes and opsets.", "ONNX Inspector"),
-            ("03  /  EXECUTION COSTS", "Estimate bid/ask, slippage, commission and swap effects.", "Execution Simulator"),
-            ("04  /  AUDIT REPORTS", "Review previous checks and export reports.", "Audit Reports"),
+    # ------------------------------------------------------------------ widgets
+    def _scroll_page(self) -> ctk.CTkScrollableFrame:
+        return ctk.CTkScrollableFrame(self.main, fg_color="transparent", corner_radius=0)
+
+    def _heading(self, parent: ctk.CTkFrame, eyebrow: str, title: str, description: str) -> None:
+        ctk.CTkLabel(
+            parent, text=eyebrow.upper(), text_color=GREEN,
+            font=ctk.CTkFont(size=9, weight="bold")
+        ).pack(anchor="w", padx=30, pady=(26, 6))
+        ctk.CTkLabel(
+            parent, text=title, text_color=TEXT,
+            font=ctk.CTkFont(size=29, weight="bold")
+        ).pack(anchor="w", padx=30)
+        ctk.CTkLabel(
+            parent, text=description, text_color=MUTED,
+            font=ctk.CTkFont(size=12), wraplength=940, justify="left"
+        ).pack(anchor="w", padx=30, pady=(7, 20))
+
+    def _card(self, parent: ctk.CTkFrame, title: str, subtitle: str = "") -> ctk.CTkFrame:
+        card = ctk.CTkFrame(
+            parent, fg_color=CARD, corner_radius=10,
+            border_width=1, border_color=BORDER
+        )
+        card.pack(fill="x", padx=30, pady=(0, 14))
+        ctk.CTkLabel(
+            card, text=title, text_color=TEXT,
+            font=ctk.CTkFont(size=14, weight="bold")
+        ).pack(anchor="w", padx=17, pady=(14, 2))
+        if subtitle:
+            ctk.CTkLabel(
+                card, text=subtitle, text_color=MUTED,
+                font=ctk.CTkFont(size=10), wraplength=900, justify="left"
+            ).pack(anchor="w", padx=17, pady=(0, 12))
+        return card
+
+    def _button(self, parent: ctk.CTkFrame, label: str, command, width: int = 160) -> ctk.CTkButton:
+        return ctk.CTkButton(
+            parent, text=label, command=command, width=width, height=37,
+            fg_color=GREEN_DARK, hover_color="#347A54", text_color="#FFFFFF",
+            font=ctk.CTkFont(size=11, weight="bold"), corner_radius=7
+        )
+
+    # ------------------------------------------------------------------ quick audit
+    def _quick_audit_page(self) -> ctk.CTkFrame:
+        page = self._scroll_page()
+        self._heading(
+            page, "ONE PROJECT  /  ONE AUDIT", "Audit a trading AI project",
+            "Choose the folder that contains your market data and model files. TradeGuard will identify supported files and run the checks it can actually perform."
+        )
+
+        folder_card = self._card(
+            page, "01  Choose your project folder",
+            "Select the main folder for your trading project. Subfolders are scanned automatically; common cache and build folders are skipped."
+        )
+        row = ctk.CTkFrame(folder_card, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(0, 14))
+        self.folder_label = ctk.CTkLabel(
+            row, text="No project folder selected", text_color="#A9B8AE",
+            font=ctk.CTkFont(size=11), anchor="w"
+        )
+        self.folder_label.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self._button(row, "Choose folder…", self._choose_project, 145).pack(side="right")
+
+        detected_card = self._card(
+            page, "02  Automatic file detection",
+            "After choosing a folder, TradeGuard previews the supported files it found. No manual file-by-file upload is needed."
+        )
+        self.detected_text = ctk.CTkTextbox(
+            detected_card, height=145, fg_color="#111914", text_color="#CFDDD2",
+            border_width=0, font=ctk.CTkFont(size=10, family="Consolas")
+        )
+        self.detected_text.pack(fill="x", padx=15, pady=(0, 14))
+        self.detected_text.insert("end", "Choose a project folder to detect CSV, ONNX, checkpoint and configuration files.")
+        self.detected_text.configure(state="disabled")
+
+        run_card = self._card(
+            page, "03  Run the quick audit",
+            "One click runs supported OHLCV checks, MTF availability checks and ONNX graph inspection for detected files. Checks that need missing inputs are explicitly marked Not Run."
+        )
+        self.run_button = self._button(run_card, "Run Quick Audit", self._start_audit, 190)
+        self.run_button.pack(anchor="w", padx=16, pady=(0, 14))
+        self.progress_label = ctk.CTkLabel(run_card, text="", text_color=MUTED, font=ctk.CTkFont(size=10))
+        self.progress_label.pack(anchor="w", padx=17, pady=(0, 10))
+
+        results_card = self._card(
+            page, "04  Audit results",
+            "Findings are explained in plain language. Open technical details only when you need them."
+        )
+        self.results_container = ctk.CTkFrame(results_card, fg_color="transparent")
+        self.results_container.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self._render_empty_results()
+        return page
+
+    def _choose_project(self) -> None:
+        folder = filedialog.askdirectory(title="Choose your trading project folder")
+        if not folder:
+            return
+        self.project_path = Path(folder)
+        self.folder_label.configure(text=str(self.project_path), text_color=TEXT)
+        self.progress_label.configure(text="Reading project files…")
+        self.run_button.configure(state="disabled")
+        threading.Thread(target=self._scan_worker, daemon=True).start()
+
+    def _scan_worker(self) -> None:
+        try:
+            result = scan_project(self.project_path or "")
+            self.after(0, lambda: self._show_scan(result))
+        except Exception as exc:
+            self.after(0, lambda: self._scan_failed(str(exc)))
+
+    def _show_scan(self, result: dict[str, Any]) -> None:
+        self.project_scan = result
+        counts = result.get("counts", {})
+        lines = [
+            f"PROJECT  {result['project_name']}",
+            f"FILES    {result['total_files']} supported file(s) found",
+            "",
         ]
-        for i, (title, description, target) in enumerate(items):
-            card = ctk.CTkFrame(grid, fg_color=PANEL, corner_radius=9, border_width=1, border_color="#2B3931")
-            card.grid(row=i // 2, column=i % 2, padx=5, pady=5, sticky="nsew")
-            ctk.CTkLabel(card, text=title, text_color="#83C29A",
-                         font=ctk.CTkFont(size=10, weight="bold")).pack(anchor="w", padx=16, pady=(16, 5))
-            ctk.CTkLabel(card, text=description, text_color="#D9E4DC", wraplength=370,
-                         justify="left", font=ctk.CTkFont(size=12)).pack(anchor="w", padx=16, pady=(0, 13))
-            ctk.CTkButton(card, text="Open workspace  →", anchor="w", fg_color="#2A4436",
-                          hover_color="#365744", command=lambda p=target: self.show_page(p)).pack(
-                              anchor="w", padx=16, pady=(0, 15))
-        card = self._card(page, "A transparent validation workspace",
-                          "TradeGuard is a local validation toolkit. It is not a trading bot, does not connect to a broker, and does not promise profitable trading results.")
-        ctk.CTkLabel(card, text=f"Checks saved on this computer: {len(self.records)}",
-                     text_color="#B8C9BE", font=ctk.CTkFont(size=12)).pack(anchor="w", padx=18, pady=(0, 16))
-        return page
+        if not result["files"]:
+            lines.append("No supported files found. Select a folder containing CSV or ONNX files.")
+        else:
+            for item in result["files"]:
+                lines.append(f"{item['kind']:<25} {item['relative_path']}")
+        self._set_text(self.detected_text, "\n".join(lines))
+        self.progress_label.configure(text=f"Detected {result['total_files']} supported file(s). Ready to audit.")
+        self.run_button.configure(state="normal")
 
-    def _data_page(self) -> ctk.CTkFrame:
-        page = self._page_frame()
-        self._title(page, "Workspace  /  01", "Data Integrity",
-                    "Check candle quality and confirm timeframe features were available at the decision timestamp.")
-        tabs = ctk.CTkTabview(page, fg_color=PANEL, segmented_button_selected_color=ACCENT)
-        tabs.pack(fill="both", expand=True, padx=28, pady=(0, 20))
-        tabs.add("OHLCV audit")
-        tabs.add("MTF availability")
-        self._build_ohlcv_tab(tabs.tab("OHLCV audit"))
-        self._build_mtf_tab(tabs.tab("MTF availability"))
-        return page
+    def _scan_failed(self, error: str) -> None:
+        self.progress_label.configure(text="Could not read this project folder.")
+        self.run_button.configure(state="normal")
+        messagebox.showerror("Project scan failed", error)
 
-    def _csv_file_row(self, parent: ctk.CTkFrame, var: ctk.StringVar, on_browse) -> None:
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(8, 12))
-        ctk.CTkEntry(row, textvariable=var, placeholder_text="Choose a CSV file…", height=34).pack(
-            side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(row, text="Browse…", width=100, height=34, command=on_browse).pack(side="right")
-
-    def _build_ohlcv_tab(self, parent: ctk.CTkFrame) -> None:
-        self.ohlcv_path = ctk.StringVar()
-        self.ohlcv_frame: pd.DataFrame | None = None
-        self.ohlcv_columns: list[str] = []
-        self.ohlcv_combos: dict[str, ctk.CTkComboBox] = {}
-        self._csv_file_row(parent, self.ohlcv_path, self._browse_ohlcv)
-        mapping = ctk.CTkFrame(parent, fg_color="#19231E", corner_radius=8)
-        mapping.pack(fill="x", padx=14, pady=(0, 12))
-        fields = ["Timestamp", "Open", "High", "Low", "Close", "Volume"]
-        for index, field in enumerate(fields):
-            r, col = divmod(index, 3)
-            wrapper = ctk.CTkFrame(mapping, fg_color="transparent")
-            wrapper.grid(row=r, column=col, padx=10, pady=9, sticky="ew")
-            ctk.CTkLabel(wrapper, text=field, text_color="#B8C9BE",
-                         font=ctk.CTkFont(size=10, weight="bold")).pack(anchor="w")
-            combo = ctk.CTkComboBox(wrapper, values=["Choose file first"], width=200, height=32)
-            combo.pack(fill="x", pady=(4, 0))
-            self.ohlcv_combos[field] = combo
-        for col in range(3):
-            mapping.grid_columnconfigure(col, weight=1)
-        interval_row = ctk.CTkFrame(parent, fg_color="transparent")
-        interval_row.pack(fill="x", padx=14, pady=(0, 8))
-        ctk.CTkLabel(interval_row, text="Expected timeframe", text_color="#B8C9BE").pack(side="left", padx=(0, 12))
-        self.ohlcv_interval = ctk.CTkComboBox(interval_row, values=["Do not check", "1min", "5min", "15min", "30min", "1h", "4h", "1d"], width=150)
-        self.ohlcv_interval.set("1min")
-        self.ohlcv_interval.pack(side="left")
-        self._button(parent, "Run OHLCV audit", self._run_ohlcv).pack(anchor="w", padx=14, pady=(3, 10))
-        self.ohlcv_result = ctk.CTkTextbox(parent, height=210, fg_color="#111915", text_color="#DBE7DE", font=ctk.CTkFont(size=11, family="Consolas"))
-        self.ohlcv_result.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        self.ohlcv_result.insert("end", "Choose a CSV file, confirm its column mapping, then run the audit.\n")
-        self.ohlcv_result.configure(state="disabled")
-
-    def _browse_ohlcv(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
-        if not path:
+    def _start_audit(self) -> None:
+        if self.project_path is None or not self.project_path.is_dir():
+            messagebox.showinfo("Choose a project", "Choose a project folder before running the audit.")
             return
+        self.run_button.configure(state="disabled", text="Auditing…")
+        self.progress_label.configure(text="Scanning files and running supported checks. Large CSV files may take longer.")
+        self._set_text(self.detected_text, "Quick Audit is running…\nPlease keep TradeGuard open.")
+        threading.Thread(target=self._audit_worker, args=(self.project_path,), daemon=True).start()
+
+    def _audit_worker(self, folder: Path) -> None:
         try:
-            frame = pd.read_csv(path)
-            if frame.empty or len(frame.columns) == 0:
-                raise ValueError("The selected CSV has no rows or columns.")
-            self.ohlcv_path.set(path)
-            self.ohlcv_frame = frame
-            self.ohlcv_columns = [str(c) for c in frame.columns]
-            choices = {
-                "Timestamp": ("time", "timestamp", "datetime", "date"),
-                "Open": ("open", "o"), "High": ("high", "h"),
-                "Low": ("low", "l"), "Close": ("close", "c"),
-                "Volume": ("volume", "tick_volume", "real_volume"),
-            }
-            for field, combo in self.ohlcv_combos.items():
-                values = (["(none)"] + self.ohlcv_columns) if field == "Volume" else self.ohlcv_columns
-                combo.configure(values=values)
-                guess = _guess(self.ohlcv_columns, choices[field])
-                combo.set("(none)" if field == "Volume" and "volume" not in str(guess).lower() else (guess if guess else self.ohlcv_columns[0]))
-            self._set_text(self.ohlcv_result, f"Loaded {Path(path).name}\nRows: {len(frame):,}\nColumns: {', '.join(self.ohlcv_columns)}\n\nPreview:\n{frame.head(5).to_string(index=False)}")
+            audit = run_quick_audit(folder)
+            self.after(0, lambda: self._audit_complete(audit))
         except Exception as exc:
-            messagebox.showerror("Could not read CSV", str(exc))
+            self.after(0, lambda: self._audit_failed(str(exc)))
 
-    def _run_ohlcv(self) -> None:
-        if self.ohlcv_frame is None:
-            messagebox.showinfo("Choose a file", "Browse for an OHLCV CSV file first.")
-            return
+    def _audit_complete(self, audit: dict[str, Any]) -> None:
         try:
-            selected = {field: combo.get() for field, combo in self.ohlcv_combos.items()}
-            interval = self.ohlcv_interval.get()
-            result = validate_ohlcv(
-                self.ohlcv_frame,
-                timestamp_col=selected["Timestamp"], open_col=selected["Open"],
-                high_col=selected["High"], low_col=selected["Low"],
-                close_col=selected["Close"], volume_col=None if selected["Volume"] == "(none)" else selected["Volume"],
-                expected_interval=None if interval == "Do not check" else interval,
-            )
-            payload = result.to_dict()
-            status = "FAIL" if result.errors else ("WARNING" if result.warnings else "PASS")
-            self._record(f"OHLCV audit — {Path(self.ohlcv_path.get()).name}", payload, status)
-            lines = [f"RESULT: {status}", f"ROWS: {result.rows:,}", "", "METRICS", _safe_json(result.metrics)]
-            if result.errors:
-                lines += ["", "ERRORS", *[f"• {x}" for x in result.errors]]
-            if result.warnings:
-                lines += ["", "WARNINGS", *[f"• {x}" for x in result.warnings]]
-            if not result.errors and not result.warnings:
-                lines += ["", "No issue was found by the selected checks."]
-            self._set_text(self.ohlcv_result, "\n".join(lines))
-        except Exception as exc:
-            messagebox.showerror("Audit failed", str(exc))
+            self._save_audit(audit)
+        except OSError as exc:
+            messagebox.showwarning("Report history", f"Audit completed, but local history could not be saved: {exc}")
+        self.current_audit = audit
+        self.run_button.configure(state="normal", text="Run Quick Audit")
+        self.progress_label.configure(text=f"Audit finished · {audit['created_at']}")
+        self._show_scan(self.project_scan or scan_project(audit["project_path"]))
+        self._render_audit(audit)
 
-    def _build_mtf_tab(self, parent: ctk.CTkFrame) -> None:
-        self.mtf_path = ctk.StringVar()
-        self.mtf_frame: pd.DataFrame | None = None
-        self._csv_file_row(parent, self.mtf_path, self._browse_mtf)
-        body = ctk.CTkFrame(parent, fg_color="#19231E", corner_radius=8)
-        body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        ctk.CTkLabel(body, text="Decision timestamp column", text_color="#B8C9BE").pack(anchor="w", padx=12, pady=(12, 4))
-        self.mtf_decision = ctk.CTkComboBox(body, values=["Choose file first"], width=340)
-        self.mtf_decision.pack(anchor="w", padx=12, pady=(0, 12))
-        ctk.CTkLabel(body, text="Source availability timestamp columns (select one or more)",
-                     text_color="#B8C9BE").pack(anchor="w", padx=12, pady=(0, 4))
-        import tkinter as tk
-        self.mtf_sources = tk.Listbox(body, selectmode=tk.EXTENDED, height=8, bg="#111915", fg="#E0E9E3",
-                                      selectbackground="#31664B", relief="flat", highlightthickness=1,
-                                      highlightbackground="#35483B", font=("Segoe UI", 10))
-        self.mtf_sources.pack(fill="x", padx=12, pady=(0, 10))
-        ctk.CTkLabel(body, text="Each source timestamp must represent when its feature became available, normally candle close — not candle open.",
-                     text_color=MUTED, wraplength=800, justify="left").pack(anchor="w", padx=12, pady=(0, 12))
-        self._button(parent, "Run MTF availability check", self._run_mtf).pack(anchor="w", padx=14, pady=(0, 10))
-        self.mtf_result = ctk.CTkTextbox(parent, height=175, fg_color="#111915", text_color="#DBE7DE", font=ctk.CTkFont(size=11, family="Consolas"))
-        self.mtf_result.pack(fill="both", expand=True, padx=14, pady=(0, 12))
-        self.mtf_result.insert("end", "Upload an aligned MTF CSV and choose the decision/source availability columns.\n")
-        self.mtf_result.configure(state="disabled")
+    def _audit_failed(self, error: str) -> None:
+        self.run_button.configure(state="normal", text="Run Quick Audit")
+        self.progress_label.configure(text="The audit could not be completed.")
+        messagebox.showerror("Audit failed", error)
 
-    def _browse_mtf(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
-        if not path:
-            return
-        try:
-            frame = pd.read_csv(path)
-            if frame.empty or len(frame.columns) == 0:
-                raise ValueError("The selected CSV has no rows or columns.")
-            self.mtf_path.set(path)
-            self.mtf_frame = frame
-            columns = [str(c) for c in frame.columns]
-            self.mtf_decision.configure(values=columns)
-            self.mtf_decision.set(_guess(columns, ("decision_time", "decision_timestamp", "time", "timestamp")))
-            self.mtf_sources.delete(0, "end")
-            for column in columns:
-                if column != self.mtf_decision.get():
-                    self.mtf_sources.insert("end", column)
-                    if any(token in column.lower() for token in ("available", "close_time", "timestamp", "_time")):
-                        self.mtf_sources.selection_set("end")
-            self._set_text(self.mtf_result, f"Loaded {Path(path).name}\nRows: {len(frame):,}\nColumns: {', '.join(columns)}")
-        except Exception as exc:
-            messagebox.showerror("Could not read CSV", str(exc))
+    def _render_empty_results(self) -> None:
+        for child in self.results_container.winfo_children():
+            child.destroy()
+        ctk.CTkLabel(
+            self.results_container,
+            text="Your report will appear here after you run Quick Audit.",
+            text_color=MUTED, font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=8, pady=12)
 
-    def _run_mtf(self) -> None:
-        if self.mtf_frame is None:
-            messagebox.showinfo("Choose a file", "Browse for an aligned MTF CSV first.")
-            return
-        indexes = self.mtf_sources.curselection()
-        sources = [self.mtf_sources.get(i) for i in indexes]
-        if not sources:
-            messagebox.showinfo("Select columns", "Select at least one source availability timestamp column.")
-            return
-        try:
-            result = validate_mtf_alignment(self.mtf_frame, decision_time_col=self.mtf_decision.get(), source_time_cols=sources)
-            payload = result.to_dict()
-            status = "PASS" if result.passed else "FAIL"
-            self._record(f"MTF availability — {Path(self.mtf_path.get()).name}", payload, status)
-            self._set_text(self.mtf_result, f"RESULT: {status}\nROWS: {result.rows:,}\n\n{_safe_json(payload)}")
-        except Exception as exc:
-            messagebox.showerror("MTF audit failed", str(exc))
+    def _render_audit(self, audit: dict[str, Any]) -> None:
+        for child in self.results_container.winfo_children():
+            child.destroy()
 
-    def _onnx_page(self) -> ctk.CTkFrame:
-        page = self._page_frame()
-        self._title(page, "Workspace  /  02", "ONNX Inspector",
-                    "Inspect an exported model graph, its input/output tensors and opset imports. This does not prove runtime parity with MT5.")
-        card = self._card(page, "Open an ONNX model", "The model file is read locally. No file is uploaded to a TradeGuard server.")
-        row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=15, pady=(0, 12))
-        self.onnx_path = ctk.StringVar()
-        ctk.CTkEntry(row, textvariable=self.onnx_path, placeholder_text="Choose a .onnx model…").pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(row, text="Browse…", width=100, command=self._browse_onnx).pack(side="right")
-        self._button(card, "Inspect model", self._run_onnx).pack(anchor="w", padx=15, pady=(0, 12))
-        self.onnx_result = ctk.CTkTextbox(page, height=460, fg_color="#111915", text_color="#DBE7DE",
-                                          font=ctk.CTkFont(size=11, family="Consolas"))
-        self.onnx_result.pack(fill="both", expand=True, padx=28, pady=(0, 15))
-        self.onnx_result.insert("end", "Choose an ONNX file, then select Inspect model.\n")
-        self.onnx_result.configure(state="disabled")
-        return page
+        summary = audit.get("summary", {})
+        metrics = ctk.CTkFrame(self.results_container, fg_color="transparent")
+        metrics.pack(fill="x", pady=(0, 10))
+        for column in range(4):
+            metrics.grid_columnconfigure(column, weight=1)
+        for index, status in enumerate(("PASS", "WARNING", "FAIL", "NOT RUN")):
+            tile = ctk.CTkFrame(metrics, fg_color="#17221B", corner_radius=7, border_width=1, border_color=BORDER)
+            tile.grid(row=0, column=index, padx=4, sticky="ew")
+            ctk.CTkLabel(tile, text=status, text_color=_status_color(status),
+                         font=ctk.CTkFont(size=9, weight="bold")).pack(anchor="w", padx=10, pady=(9, 1))
+            ctk.CTkLabel(tile, text=str(summary.get(status, 0)), text_color=TEXT,
+                         font=ctk.CTkFont(size=22, weight="bold")).pack(anchor="w", padx=10, pady=(0, 8))
 
-    def _browse_onnx(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("ONNX model", "*.onnx"), ("All files", "*.*")])
+        discovery = audit.get("discovery", {})
+        ctk.CTkLabel(
+            self.results_container,
+            text=(f"Files: {discovery.get('files_found', 0)}    ·    "
+                  f"OHLCV checked: {discovery.get('ohlcv_files_checked', 0)}    ·    "
+                  f"ONNX inspected: {discovery.get('onnx_models_inspected', 0)}    ·    "
+                  f"Checkpoints found: {discovery.get('checkpoints_found', 0)}"),
+            text_color="#AFC0B4", font=ctk.CTkFont(size=10)
+        ).pack(anchor="w", padx=7, pady=(0, 10))
+
+        overall = audit.get("overall_status", "REVIEW")
+        headline = {
+            "FAIL": "Some issues need attention",
+            "WARNING": "Review the warnings below",
+            "REVIEW": "Audit complete — review the checks that were not run",
+        }.get(overall, "Audit complete")
+        ctk.CTkLabel(
+            self.results_container, text=headline,
+            text_color=_status_color(overall), font=ctk.CTkFont(size=13, weight="bold")
+        ).pack(anchor="w", padx=7, pady=(0, 8))
+
+        for item in audit.get("results", []):
+            self._result_item(item)
+
+        foot = ctk.CTkFrame(self.results_container, fg_color="#17221B", corner_radius=8)
+        foot.pack(fill="x", pady=(10, 7))
+        ctk.CTkLabel(
+            foot,
+            text="Not checked automatically: full feature-generation leakage, PyTorch↔ONNX↔MT5 numerical parity, and broker-specific execution realism. These need additional reference files or assumptions.",
+            text_color=MUTED, wraplength=900, justify="left",
+            font=ctk.CTkFont(size=10)
+        ).pack(anchor="w", padx=12, pady=11)
+
+        actions = ctk.CTkFrame(self.results_container, fg_color="transparent")
+        actions.pack(fill="x", pady=(4, 5))
+        self._button(actions, "Export JSON report", lambda: self._export_audit(audit), 165).pack(side="left", padx=(0, 8))
+        self._button(actions, "Open Audit Reports", lambda: self.show_page("Reports"), 165).pack(side="left")
+
+    def _result_item(self, item: dict[str, Any]) -> None:
+        status = item.get("status", "NOT RUN")
+        card = ctk.CTkFrame(
+            self.results_container, fg_color="#1B2720", corner_radius=8,
+            border_width=1, border_color=BORDER
+        )
+        card.pack(fill="x", pady=4)
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(10, 2))
+        ctk.CTkLabel(
+            top, text=status, text_color=_status_color(status),
+            font=ctk.CTkFont(size=9, weight="bold")
+        ).pack(side="left")
+        ctk.CTkLabel(
+            top, text=item.get("check", "Check"), text_color=TEXT,
+            font=ctk.CTkFont(size=11, weight="bold")
+        ).pack(side="left", padx=(12, 0))
+        ctk.CTkLabel(
+            card, text=item.get("file", ""), text_color="#90A297",
+            font=ctk.CTkFont(size=9)
+        ).pack(anchor="w", padx=12, pady=(0, 4))
+        ctk.CTkLabel(
+            card, text=item.get("summary", ""), text_color="#D1DDD4",
+            font=ctk.CTkFont(size=10), justify="left", wraplength=900
+        ).pack(anchor="w", padx=12, pady=(0, 8))
+        self._button(
+            card, "Technical details",
+            lambda data=item: self._show_details(data), width=130
+        ).pack(anchor="w", padx=12, pady=(0, 10))
+
+    def _show_details(self, item: dict[str, Any]) -> None:
+        details = ctk.CTkToplevel(self)
+        details.title(f"TradeGuard — {item.get('check', 'Details')}")
+        details.geometry("820x600")
+        details.configure(fg_color=BG)
+        ctk.CTkLabel(
+            details, text=f"{item.get('status', 'NOT RUN')}  ·  {item.get('check', '')}",
+            text_color=_status_color(item.get("status", "")),
+            font=ctk.CTkFont(size=15, weight="bold")
+        ).pack(anchor="w", padx=18, pady=(18, 8))
+        ctk.CTkLabel(
+            details, text=item.get("summary", ""), text_color=MUTED,
+            font=ctk.CTkFont(size=11), wraplength=760, justify="left"
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+        box = ctk.CTkTextbox(details, fg_color="#0E1511", text_color="#D4E0D7",
+                             font=ctk.CTkFont(size=10, family="Consolas"))
+        box.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+        box.insert("end", _json_text(item.get("details", {})))
+        box.configure(state="disabled")
+
+    def _export_audit(self, audit: dict[str, Any]) -> None:
+        path = filedialog.asksaveasfilename(
+            title="Export TradeGuard audit report",
+            defaultextension=".json",
+            initialfile=f"tradeguard-{audit.get('project_name', 'audit')}-audit.json",
+            filetypes=[("JSON report", "*.json")],
+        )
         if path:
-            self.onnx_path.set(path)
+            Path(path).write_text(_json_text(audit), encoding="utf-8")
+            messagebox.showinfo("Report exported", f"Report saved to:\n{path}")
 
-    def _run_onnx(self) -> None:
-        path = self.onnx_path.get().strip()
-        if not path or not Path(path).is_file():
-            messagebox.showinfo("Choose a model", "Select an existing ONNX model file first.")
-            return
-        try:
-            info = inspect_onnx(path)
-            self._record(f"ONNX inspection — {Path(path).name}", info, "PASS")
-            self._set_text(self.onnx_result, f"MODEL: {Path(path).name}\nRESULT: GRAPH CHECK PASSED\n\n{_safe_json(info)}")
-        except Exception as exc:
-            self._set_text(self.onnx_result, f"INSPECTION FAILED\n\n{exc}")
-            messagebox.showerror("ONNX inspection failed", f"{exc}\n\nCheck that the file is a valid ONNX model.")
-
-    def _execution_page(self) -> ctk.CTkFrame:
-        page = self._page_frame()
-        self._title(page, "Workspace  /  03", "Execution Simulator",
-                    "Estimate one round trip using quoted bid/ask prices and explicit cost assumptions. This is not a tick-level broker simulator.")
-        card = self._card(page, "Trade parameters", "Use the contract size and commission model specified by your broker.")
-        grid = ctk.CTkFrame(card, fg_color="transparent")
-        grid.pack(fill="x", padx=15, pady=(0, 10))
-        grid.grid_columnconfigure((0, 1, 2), weight=1)
-        self.exec_vars: dict[str, ctk.StringVar] = {}
-        fields = [
-            ("Position side", "side", "long", ["long", "short"]),
-            ("Lots", "lots", "0.01", None),
-            ("Contract size", "contract", "100", None),
-            ("Entry bid", "entry_bid", "2000.00", None),
-            ("Entry ask", "entry_ask", "2000.20", None),
-            ("Exit bid", "exit_bid", "2001.00", None),
-            ("Exit ask", "exit_ask", "2001.20", None),
-            ("Slippage (price)", "slippage", "0.05", None),
-            ("Commission / lot / side", "commission", "3.50", None),
-            ("Swap (signed cash)", "swap", "0", None),
-        ]
-        for i, (label, key, default, choices) in enumerate(fields):
-            r, col = divmod(i, 3)
-            cell = ctk.CTkFrame(grid, fg_color="transparent")
-            cell.grid(row=r, column=col, sticky="ew", padx=6, pady=7)
-            ctk.CTkLabel(cell, text=label, text_color="#B8C9BE",
-                         font=ctk.CTkFont(size=10, weight="bold")).pack(anchor="w")
-            var = ctk.StringVar(value=default)
-            self.exec_vars[key] = var
-            if choices:
-                widget = ctk.CTkComboBox(cell, variable=var, values=choices, height=34)
-            else:
-                widget = ctk.CTkEntry(cell, textvariable=var, height=34)
-            widget.pack(fill="x", pady=(4, 0))
-        self._button(card, "Calculate round trip", self._calculate_execution).pack(anchor="w", padx=15, pady=(5, 14))
-        self.exec_result = ctk.CTkTextbox(page, height=230, fg_color="#111915", text_color="#DBE7DE", font=ctk.CTkFont(size=11, family="Consolas"))
-        self.exec_result.pack(fill="both", expand=True, padx=28, pady=(0, 15))
-        self.exec_result.insert("end", "Enter quotes and costs, then calculate the estimate.\n")
-        self.exec_result.configure(state="disabled")
-        return page
-
-    def _calculate_execution(self) -> None:
-        try:
-            v = {key: value.get().strip() for key, value in self.exec_vars.items()}
-            result = simulate_round_trip(
-                v["side"], Quote(float(v["entry_bid"]), float(v["entry_ask"])),
-                Quote(float(v["exit_bid"]), float(v["exit_ask"])), lots=float(v["lots"]),
-                config=ExecutionConfig(
-                    slippage_price=float(v["slippage"]),
-                    commission_per_lot_per_side=float(v["commission"]),
-                    contract_size=float(v["contract"]), swap=float(v["swap"]),
-                ),
-            )
-            payload = result.to_dict()
-            status = "POSITIVE ESTIMATE" if result.net_pnl >= 0 else "NEGATIVE ESTIMATE"
-            self._record(f"Execution estimate — {v['side'].upper()} {v['lots']} lot", payload, status)
-            self._set_text(self.exec_result, f"{status}\n\nGROSS PNL: {result.gross_pnl:,.4f}\nCOMMISSION: {result.total_commission:,.4f}\nSWAP: {result.swap:,.4f}\nNET PNL ESTIMATE: {result.net_pnl:,.4f}\n\nDETAILS\n{_safe_json(payload)}\n\nCheck broker units, tick value, account currency and contract size before relying on this estimate.")
-        except (ValueError, TypeError) as exc:
-            messagebox.showerror("Cannot calculate", f"Check the entered values.\n\n{exc}")
-
+    # ------------------------------------------------------------------ reports
     def _reports_page(self) -> ctk.CTkFrame:
-        page = self._page_frame()
-        self._title(page, "Workspace  /  04", "Audit Reports",
-                    "Review checks saved on this computer. History remains available after closing the app.")
-        controls = ctk.CTkFrame(page, fg_color="transparent")
-        controls.pack(fill="x", padx=28, pady=(0, 12))
-        self._button(controls, "Refresh history", self._refresh_reports, width=140).pack(side="left", padx=(0, 8))
-        self._button(controls, "Export all JSON", self._export_all, width=140).pack(side="left")
-        self.report_list = ctk.CTkTextbox(page, height=500, fg_color="#111915", text_color="#DBE7DE", font=ctk.CTkFont(size=11, family="Consolas"))
-        self.report_list.pack(fill="both", expand=True, padx=28, pady=(0, 12))
+        page = self._scroll_page()
+        self._heading(
+            page, "LOCAL HISTORY", "Audit Reports",
+            "Reports are stored on this computer, so they remain available after TradeGuard is closed."
+        )
+        controls = self._card(page, "Saved audit sessions")
+        self.history_list = ctk.CTkScrollableFrame(controls, height=360, fg_color="#111914", corner_radius=8)
+        self.history_list.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        actions = ctk.CTkFrame(controls, fg_color="transparent")
+        actions.pack(fill="x", padx=14, pady=(0, 14))
+        self._button(actions, "Refresh", self._refresh_reports, 100).pack(side="left", padx=(0, 8))
+        self._button(actions, "Export selected JSON", self._export_selected_report, 170).pack(side="left")
+        self.history_detail = ctk.CTkTextbox(page, height=260, fg_color="#111914", text_color="#D4E0D7",
+                                             font=ctk.CTkFont(size=10, family="Consolas"))
+        self.history_detail.pack(fill="both", expand=True, padx=30, pady=(0, 18))
         self._refresh_reports()
         return page
 
     def _refresh_reports(self) -> None:
-        if not hasattr(self, "report_list"):
+        if not hasattr(self, "history_list"):
             return
-        lines = []
-        for index, item in enumerate(self.records):
-            lines.append(f"[{index + 1}] {item['created_at']}  |  {item['status']}\n    {item['title']}")
-        if not lines:
-            lines = ["No saved reports yet. Run a check in another workspace first."]
-        self._set_text(self.report_list, "\n\n".join(lines))
-        if self.current_report:
-            self.current_report = self.records[0] if self.records else None
-
-    def _export_all(self) -> None:
+        for child in self.history_list.winfo_children():
+            child.destroy()
         if not self.records:
-            messagebox.showinfo("No reports", "There are no saved reports to export yet.")
+            ctk.CTkLabel(self.history_list, text="No audit reports saved yet.", text_color=MUTED).pack(
+                anchor="w", padx=12, pady=12
+            )
+            self._set_text(self.history_detail, "Run a Quick Audit to create your first report.")
             return
-        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")], initialfile="tradeguard-audit-history.json")
-        if path:
-            Path(path).write_text(_safe_json(self.records), encoding="utf-8")
-            messagebox.showinfo("Export complete", f"Report history saved to:\n{path}")
 
-    def _set_text(self, widget: ctk.CTkTextbox, text: str) -> None:
+        for index, item in enumerate(self.records):
+            status = item.get("overall_status", "REVIEW")
+            button = ctk.CTkButton(
+                self.history_list,
+                text=f"{item.get('created_at', '')}   ·   {item.get('project_name', 'Project')}   ·   {status}",
+                anchor="w", fg_color="#1B2820", hover_color="#2A4032",
+                text_color=_status_color(status), height=38,
+                command=lambda i=index: self._show_history_item(i)
+            )
+            button.pack(fill="x", padx=7, pady=4)
+        self._show_history_item(0)
+
+    def _show_history_item(self, index: int) -> None:
+        if index < 0 or index >= len(self.records):
+            return
+        self.selected_report_index = index
+        self._set_text(self.history_detail, _json_text(self.records[index]))
+
+    def _export_selected_report(self) -> None:
+        index = getattr(self, "selected_report_index", None)
+        if index is None or not self.records:
+            messagebox.showinfo("No report selected", "There is no saved report to export.")
+            return
+        self._export_audit(self.records[index])
+
+    def _set_text(self, widget: ctk.CTkTextbox, content: str) -> None:
         widget.configure(state="normal")
         widget.delete("1.0", "end")
-        widget.insert("end", text)
+        widget.insert("end", content)
         widget.configure(state="disabled")
 
-    def _show_error(self, title: str, exc: Exception) -> None:
-        messagebox.showerror(title, str(exc))
+    # ------------------------------------------------------------------ help
+    def _capabilities_page(self) -> ctk.CTkFrame:
+        page = self._scroll_page()
+        self._heading(
+            page, "WHAT IS AUTOMATED", "What TradeGuard checks",
+            "TradeGuard reports only the checks supported by the files and assumptions provided."
+        )
+        sections = [
+            ("Automatic checks", [
+                "OHLCV structure: invalid candle ranges, missing/non-numeric values, duplicates and timestamp order.",
+                "Common timeframe interval gaps: shown as warnings because market sessions may contain valid breaks.",
+                "MTF timestamp availability: identifies source timestamps later than a supplied decision timestamp.",
+                "ONNX graph inspection: checks that a model can be loaded and passes the ONNX structural checker.",
+            ]),
+            ("Needs additional inputs or future work", [
+                "Full feature-generation and label leakage review needs the training/preprocessing pipeline.",
+                "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
+                "Execution realism needs broker symbol specifications, quotes, commission, swap and slippage assumptions.",
+                "PyTorch checkpoint architecture and weight validation is not automated in this release.",
+            ]),
+            ("Privacy", [
+                "Selected project files are processed locally; they are not uploaded to a TradeGuard server.",
+                "Reports are stored locally in the user's .tradeguard/reports folder.",
+                "No broker credentials are required and the app does not place trades.",
+            ]),
+        ]
+        for title, lines in sections:
+            card = self._card(page, title)
+            for line in lines:
+                ctk.CTkLabel(
+                    card, text=f"•  {line}", text_color="#D0DCD3",
+                    font=ctk.CTkFont(size=11), wraplength=920, justify="left"
+                ).pack(anchor="w", padx=17, pady=(0, 8))
+            ctk.CTkFrame(card, height=5, fg_color="transparent").pack()
+        return page
 
 
 def main() -> None:
