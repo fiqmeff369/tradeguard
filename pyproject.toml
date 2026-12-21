@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradeguard-toolkit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source validation tools for trading ML data, ONNX deployment, and execution assumptions."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,11 +27,13 @@ dependencies = ["numpy>=1.24", "pandas>=2.0"]
 onnx = ["onnx>=1.14", "onnxruntime>=1.16"]
 test = ["pytest>=7.4", "pytest-cov>=4.1"]
 studio = ["streamlit>=1.35"]
-all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "streamlit>=1.35"]
+desktop = ["customtkinter>=5.2", "pillow>=10"]
+all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "streamlit>=1.35", "customtkinter>=5.2", "pillow>=10"]
 
 [project.scripts]
 tradeguard = "tradeguard.cli:main"
 tradeguard-studio = "tradeguard.launcher:main"
+tradeguard-desktop = "tradeguard.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
