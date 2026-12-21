@@ -20,3 +20,6 @@ build/
 *.sqlite3
 .DS_Store
 Thumbs.db
+
+# Streamlit secrets should never be committed
+.streamlit/secrets.toml
