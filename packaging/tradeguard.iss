@@ -1,4 +1,4 @@
-# TradeGuard Studio per-user Windows installer
+; TradeGuard Studio per-user Windows installer
 #define AppName "TradeGuard Studio"
 #define AppVersion "0.2.0"
 #define AppPublisher "TradeGuard Contributors"
