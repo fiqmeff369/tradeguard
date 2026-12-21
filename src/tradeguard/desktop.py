@@ -285,7 +285,7 @@ class TradeGuardDesktop(ctk.CTk):
             result = scan_project(self.project_path or "")
             self.after(0, lambda: self._show_scan(result))
         except Exception as exc:
-            self.after(0, lambda: self._scan_failed(str(exc)))
+            self.after(0, lambda error=str(exc): self._scan_failed(error))
 
     def _show_scan(self, result: dict[str, Any]) -> None:
         self.project_scan = result
@@ -323,7 +323,7 @@ class TradeGuardDesktop(ctk.CTk):
             audit = run_quick_audit(folder)
             self.after(0, lambda: self._audit_complete(audit))
         except Exception as exc:
-            self.after(0, lambda: self._audit_failed(str(exc)))
+            self.after(0, lambda error=str(exc): self._audit_failed(error))
 
     def _audit_complete(self, audit: dict[str, Any]) -> None:
         try:
