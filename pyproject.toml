@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tradeguard-toolkit"
+version = "0.1.0"
+description = "Open-source validation tools for trading ML data, ONNX deployment, and execution assumptions."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = ["algorithmic-trading", "onnx", "pytorch", "backtesting", "data-validation", "machine-learning"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Office/Business :: Financial :: Investment",
+]
+dependencies = ["numpy>=1.24", "pandas>=2.0"]
+
+[project.optional-dependencies]
+onnx = ["onnx>=1.14", "onnxruntime>=1.16"]
+test = ["pytest>=7.4", "pytest-cov>=4.1"]
+all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1"]
+
+[project.scripts]
+tradeguard = "tradeguard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
