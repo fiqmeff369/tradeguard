@@ -11,9 +11,9 @@ TradeGuard Studio is an optional local graphical interface. It is intended to ma
 From the project folder:
 
 ```bash
+python -m pip install -e ".[studio,onnx]"
+# GUI-only alternative, without model inspection/inference
 python -m pip install -e ".[studio]"
-# Optional ONNX support
-python -m pip install -e ".[onnx]"
 ```
 
 ## Start the app
