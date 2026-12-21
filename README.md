@@ -42,11 +42,11 @@ An optional local GUI for people who prefer buttons and file pickers over termin
 ### Install and launch
 
 ```bash
-python -m pip install -e ".[studio]"
+python -m pip install -e ".[studio,onnx]"
 tradeguard-studio
 ```
 
-On Windows, double-click `start_tradeguard.bat`. On macOS/Linux, run `sh start_tradeguard.sh`. The first install needs internet access; later launches use the installed packages. For ONNX inspection and inference, also run `python -m pip install -e ".[onnx]"`.
+On Windows, double-click `start_tradeguard.bat`. On macOS/Linux, run `sh start_tradeguard.sh`. The Windows and macOS/Linux launch scripts install the Studio and ONNX dependencies on first run. The first install needs internet access; later launches use the installed packages. For a minimal GUI-only install, use `python -m pip install -e ".[studio]"`.
 
 Studio includes Data Integrity, ONNX Inspector, Execution Simulator and Audit Reports. The interface is alpha software; session reports are held in memory, the execution calculator is simplified, and an ONNX graph passing inspection does not prove MT5 parity or trading performance. See [the Studio guide](docs/STUDIO_GUIDE.md) for details.
 
