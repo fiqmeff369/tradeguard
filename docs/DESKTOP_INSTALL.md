@@ -5,7 +5,7 @@ TradeGuard Studio is moving to a native Windows desktop experience. The intended
 ## For users
 
 1. Open the repository's **Releases** page.
-2. Download `TradeGuard-Setup-0.2.0.exe`.
+2. Download `TradeGuard-Setup-0.3.0.exe`.
 3. Run the installer and follow the setup screens.
 4. Launch **TradeGuard Studio** from the Windows Start Menu.
 5. Choose Data Integrity, ONNX Inspector, Execution Simulator or Audit Reports from the application sidebar.
