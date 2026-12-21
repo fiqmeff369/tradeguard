@@ -32,9 +32,10 @@ jobs:
           python -m pip install -e ".[desktop,onnx,test]"
           python -m pip install pyinstaller
 
-      - name: Compile and test
+      - name: Compile, import and test
         run: |
           python -m compileall -q src
+          python -c "import tradeguard.desktop; print('Native desktop module import OK')"
           python -m pytest -q
 
       - name: Build standalone desktop application
