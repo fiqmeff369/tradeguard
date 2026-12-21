@@ -11,7 +11,7 @@ from tradeguard.data import validate_mtf_alignment, validate_ohlcv
 from tradeguard.execution import ExecutionConfig, Quote, simulate_round_trip
 from tradeguard.onnx_tools import compare_outputs, inspect_onnx, run_onnx
 
-st.set_page_config(page_title="TradeGuard Studio", page_icon="TG", layout="wide")
+st.set_page_config(page_title="TradeGuard Studio", page_icon="📊", layout="wide")
 st.markdown("""
 <style>
 :root{--ink:#18241e;--muted:#6b766f;--paper:#f3f5f1;--line:#dfe5de;--green:#285b48}
