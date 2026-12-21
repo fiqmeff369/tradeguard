@@ -26,10 +26,12 @@ dependencies = ["numpy>=1.24", "pandas>=2.0"]
 [project.optional-dependencies]
 onnx = ["onnx>=1.14", "onnxruntime>=1.16"]
 test = ["pytest>=7.4", "pytest-cov>=4.1"]
-all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1"]
+studio = ["streamlit>=1.35"]
+all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "streamlit>=1.35"]
 
 [project.scripts]
 tradeguard = "tradeguard.cli:main"
+tradeguard-studio = "tradeguard.launcher:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
