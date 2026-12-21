@@ -35,7 +35,7 @@ html,body,[class*="css"]{font-family:Inter,ui-sans-serif,system-ui,-apple-system
 [data-testid="stFileUploader"] section{background:#fff;border:1px dashed #bdc9bf;border-radius:8px}
 [data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:8px}
 .status{display:inline-block;padding:.25rem .55rem;border-radius:4px;font:500 .7rem ui-monospace,Consolas,monospace;letter-spacing:.08em}
-.pass{color:#245b48;background:#e8f0eb}.fail{color:#983d37;background:#f8eae8}.warn{color:#88601f;background:#f7f0e2}
+.pass,.positive{color:#245b48;background:#e8f0eb}.fail,.negative{color:#983d37;background:#f8eae8}.warn{color:#88601f;background:#f7f0e2}
 footer,#MainMenu{visibility:hidden}
 </style>
 """, unsafe_allow_html=True)
@@ -62,7 +62,7 @@ def header(section: str,title: str,deck: str) -> None:
     st.markdown(f"<div class='eyebrow'>{html.escape(section)}</div><h1 class='page-title'>{html.escape(title)}</h1><div class='deck'>{html.escape(deck)}</div>",unsafe_allow_html=True)
 
 def badge(value: str) -> None:
-    css={"PASS":"pass","FAIL":"fail","WARNING":"warn"}.get(value,"warn")
+    css={"PASS":"pass","FAIL":"fail","WARNING":"warn","POSITIVE ESTIMATE":"positive","NEGATIVE ESTIMATE":"negative"}.get(value,"warn")
     st.markdown(f"<span class='status {css}'>{html.escape(value)}</span>",unsafe_allow_html=True)
 
 def guess(columns: list[str], names: tuple[str,...]) -> str:
@@ -186,7 +186,7 @@ elif page=="Execution Simulator":
         submitted=st.form_submit_button("Calculate round trip",type="primary",use_container_width=True)
     if submitted:
         try:
-            result=simulate_round_trip(side,Quote(entry_bid,entry_ask),Quote(exit_bid,exit_ask),lots=lots,config=ExecutionConfig(slippage_price=slip,commission_per_lot_per_side=commission,contract_size=contract,swap=swap)); payload=result.to_dict(); level="PASS" if result.net_pnl>=0 else "WARNING"; st.session_state.execution_result={"payload":payload,"status":level}; record(f"Execution estimate — {side.upper()} {lots:g} lot",payload,level)
+            result=simulate_round_trip(side,Quote(entry_bid,entry_ask),Quote(exit_bid,exit_ask),lots=lots,config=ExecutionConfig(slippage_price=slip,commission_per_lot_per_side=commission,contract_size=contract,swap=swap)); payload=result.to_dict(); level="POSITIVE ESTIMATE" if result.net_pnl>=0 else "NEGATIVE ESTIMATE"; st.session_state.execution_result={"payload":payload,"status":level}; record(f"Execution estimate — {side.upper()} {lots:g} lot",payload,level)
         except ValueError as exc: st.error(str(exc))
     saved=st.session_state.get("execution_result")
     if saved:
