@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-< 0.1.0 — early development. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
+0.1.0 — early development. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
 
 ## Install
 
@@ -34,6 +34,21 @@ Install all optional dependencies:
 ```bash
 python -m pip install -e ".[all]"
 ```
+
+## Graphical interface — TradeGuard Studio
+
+An optional local GUI for people who prefer buttons and file pickers over terminal commands. Your CSV and ONNX files are processed by the local Python process; TradeGuard does not provide a hosted upload service.
+
+### Install and launch
+
+```bash
+python -m pip install -e ".[studio]"
+tradeguard-studio
+```
+
+On Windows, double-click `start_tradeguard.bat`. On macOS/Linux, run `sh start_tradeguard.sh`. The first install needs internet access; later launches use the installed packages. For ONNX inspection and inference, also run `python -m pip install -e ".[onnx]"`.
+
+Studio includes Data Integrity, ONNX Inspector, Execution Simulator and Audit Reports. The interface is alpha software; session reports are held in memory, the execution calculator is simplified, and an ONNX graph passing inspection does not prove MT5 parity or trading performance. See [the Studio guide](docs/STUDIO_GUIDE.md) for details.
 
 ## Quick start
 
