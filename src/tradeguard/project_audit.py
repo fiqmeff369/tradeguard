@@ -74,7 +74,7 @@ def inspect_csv(path: Path) -> dict[str, Any]:
     availability_cols = [
         col for col in columns
         if col != decision_col and any(token in _normalise(col) for token in
-            ("availableat", "availabilitytime", "featureclosetime", "sourceclosetime"))
+            ("availableat", "availabletimestamp", "featureavailabletime", "availabilitytime", "closetime", "featureclosetime", "sourceclosetime"))
     ]
 
     is_ohlcv = all((timestamp, open_col, high_col, low_col, close_col))
@@ -289,6 +289,12 @@ def run_quick_audit(folder: str | Path) -> dict[str, Any]:
             "file": ".", "check": "Project discovery", "status": "NOT RUN",
             "summary": "No supported CSV, ONNX, checkpoint or configuration files were found.",
             "details": {},
+        })
+    elif not results:
+        results.append({
+            "file": ".", "check": "Audit availability", "status": "NOT RUN",
+            "summary": "Files were discovered, but none had a layout that this version can audit automatically.",
+            "details": {"detected_file_types": scan["counts"]},
         })
 
     counts = {key: sum(1 for item in results if item["status"] == key)
