@@ -44,6 +44,24 @@ def test_quick_audit_checks_ohlcv_and_labels_unsupported_files(tmp_path: Path):
     assert statuses["OHLCV integrity"] in {"PASS", "WARNING"}
     assert statuses["CSV classification"] == "NOT RUN"
     assert result["summary"]["NOT RUN"] == 1
+    assert result["overall_status"] == "REVIEW"
+
+
+def test_quick_audit_passes_when_all_available_checks_pass(tmp_path: Path):
+    pd.DataFrame({
+        "Time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "Open": [100.0, 101.0],
+        "High": [102.0, 103.0],
+        "Low": [99.0, 100.0],
+        "Close": [101.0, 102.0],
+        "Volume": [10, 12],
+    }).to_csv(tmp_path / "XAUUSD_M1.csv", index=False)
+
+    result = run_quick_audit(tmp_path)
+
+    assert result["overall_status"] == "PASS"
+    assert result["summary"]["PASS"] == 1
+    assert result["summary"]["NOT RUN"] == 0
 
 
 def test_quick_audit_flags_mtf_future_timestamp(tmp_path: Path):
