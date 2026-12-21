@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.3.0 — alpha project-audit workflow. APIs may change. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
+0.3.0 — alpha project-audit workflow. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
 
 ## Install
 
@@ -39,11 +39,7 @@ python -m pip install -e ".[all]"
 
 **Recommended for non-technical users:** TradeGuard Studio is packaged as a native Windows desktop application, in the same general download/install/launch flow used by tools such as Netron.
 
-When the installer workflow completes successfully, download the current installer artifact from the latest Windows desktop build. A public Release will be created separately after a release candidate is verified:
-1. Open the repository's [Releases](https://github.com/fiqmeff369/tradeguard/releases) page.
-2. Download `TradeGuard-Setup-0.2.0.exe`.
-3. Run the installer.
-4. Open **TradeGuard Studio** from the Windows Start Menu.
+After the Windows desktop build completes, the installer is available as the `TradeGuard-Studio-Windows-Installer` artifact on that workflow run. A public GitHub Release will be published after the release candidate is verified. For the intended end-user flow, download the installer, run it, and open TradeGuard Studio from the Windows Start Menu.
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
