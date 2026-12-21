@@ -35,20 +35,30 @@ Install all optional dependencies:
 python -m pip install -e ".[all]"
 ```
 
-## Graphical interface — TradeGuard Studio
+## Native desktop app — TradeGuard Studio
 
-An optional local GUI for people who prefer buttons and file pickers over terminal commands. Your CSV and ONNX files are processed by the local Python process; TradeGuard does not provide a hosted upload service.
+**Recommended for non-technical users:** TradeGuard Studio is being packaged as a native Windows desktop application, in the same general download/install/launch flow used by tools such as Netron.
 
-### Install and launch
+When the first installer release is published:
+1. Open the repository's [Releases](https://github.com/fiqmeff369/tradeguard/releases) page.
+2. Download `TradeGuard-Setup-0.2.0.exe`.
+3. Run the installer.
+4. Open **TradeGuard Studio** from the Windows Start Menu.
+
+The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
+
+The native desktop app includes Data Integrity, ONNX Inspector, Execution Simulator and Audit Reports. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
+
+### Developer options
+
+The Streamlit browser workspace remains available for developers:
 
 ```bash
 python -m pip install -e ".[studio,onnx]"
 tradeguard-studio
 ```
 
-On Windows, double-click `start_tradeguard.bat`. On macOS/Linux, run `sh start_tradeguard.sh`. The Windows and macOS/Linux launch scripts install the Studio and ONNX dependencies on first run. The first install needs internet access; later launches use the installed packages. For a minimal GUI-only install, use `python -m pip install -e ".[studio]"`.
-
-Studio includes Data Integrity, ONNX Inspector, Execution Simulator and Audit Reports. The interface is alpha software; session reports are held in memory, the execution calculator is simplified, and an ONNX graph passing inspection does not prove MT5 parity or trading performance. See [the Studio guide](docs/STUDIO_GUIDE.md) for details.
+See [the desktop installation guide](docs/DESKTOP_INSTALL.md) and [the Studio guide](docs/STUDIO_GUIDE.md).
 
 ## Quick start
 
