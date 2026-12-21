@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+concurrency:
+  group: tradeguard-windows-desktop-build
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
