@@ -313,7 +313,7 @@ def run_quick_audit(folder: str | Path) -> dict[str, Any]:
             "checkpoints_found": checkpoint_count,
         },
         "summary": counts,
-        "overall_status": "FAIL" if counts["FAIL"] else ("WARNING" if counts["WARNING"] else "REVIEW"),
+        "overall_status": ("FAIL" if counts["FAIL"] else ("WARNING" if counts["WARNING"] else ("REVIEW" if counts["NOT RUN"] else "PASS"))),
         "results": results,
         "limitations": [
             "A timestamp check does not prove indicator, label, scaling or feature-generation code is free from look-ahead leakage.",
