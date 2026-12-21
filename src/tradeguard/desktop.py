@@ -188,7 +188,8 @@ class TradeGuardDesktop(ctk.CTk):
                     "Inspect market data, review ONNX models and estimate execution costs — without writing commands.")
         grid = ctk.CTkFrame(page, fg_color="transparent")
         grid.pack(fill="x", padx=28, pady=(0, 14))
-        grid.grid_columnconfigure((0, 1), weight=1)
+        for column in range(2):
+            grid.grid_columnconfigure(column, weight=1)
         items = [
             ("01  /  DATA INTEGRITY", "Check OHLCV candles and multi-timeframe data availability.", "Data Integrity"),
             ("02  /  ONNX INSPECTOR", "Inspect model inputs, outputs, tensor shapes and opsets.", "ONNX Inspector"),
@@ -280,9 +281,10 @@ class TradeGuardDesktop(ctk.CTk):
                 "Volume": ("volume", "tick_volume", "real_volume"),
             }
             for field, combo in self.ohlcv_combos.items():
-                combo.configure(values=self.ohlcv_columns)
+                values = (["(none)"] + self.ohlcv_columns) if field == "Volume" else self.ohlcv_columns
+                combo.configure(values=values)
                 guess = _guess(self.ohlcv_columns, choices[field])
-                combo.set(guess if guess else self.ohlcv_columns[0])
+                combo.set("(none)" if field == "Volume" and "volume" not in str(guess).lower() else (guess if guess else self.ohlcv_columns[0]))
             self._set_text(self.ohlcv_result, f"Loaded {Path(path).name}\nRows: {len(frame):,}\nColumns: {', '.join(self.ohlcv_columns)}\n\nPreview:\n{frame.head(5).to_string(index=False)}")
         except Exception as exc:
             messagebox.showerror("Could not read CSV", str(exc))
