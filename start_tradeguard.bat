@@ -8,7 +8,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-py -3 -c "import streamlit, onnx, onnxruntime" >nul 2>nul
+py -3 -c "import streamlit, onnx, onnxruntime, tradeguard" >nul 2>nul
 if errorlevel 1 (
   echo Installing TradeGuard Studio. This is needed only on first run.
   py -3 -m pip install -e ".[studio,onnx]"
