@@ -142,7 +142,7 @@ def _csv_split_identity_digests(
         connection = sqlite3.connect(Path(temp_dir) / "identities.sqlite3")
         try:
             connection.execute(
-                "CREATE TABLE identities (dataset_id TEXT NOT NULL, split_name TEXT NOT NULL, "
+                "CREATE TABLE row_identity (dataset_id TEXT NOT NULL, split_name TEXT NOT NULL, "
                 "row_id TEXT NOT NULL, occurrences INTEGER NOT NULL, "
                 "PRIMARY KEY(dataset_id, split_name, row_id))"
             )
@@ -174,14 +174,14 @@ def _csv_split_identity_digests(
                     batch.append(("source", split_name, row_id))
                     if len(batch) >= 5000:
                         connection.executemany(
-                            "INSERT INTO identities(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
+                            "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
                             "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
                             batch,
                         )
                         batch.clear()
             if batch:
                 connection.executemany(
-                    "INSERT INTO identities(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
+                    "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
                     "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
                     batch,
                 )
