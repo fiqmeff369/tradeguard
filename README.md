@@ -13,7 +13,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.8.0 — universal training provenance and framework integration. TradeGuard now offers a framework-neutral runtime manifest and thin instrumentation adapters for PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom training loops. It connects registered dataset bytes, exact split sample IDs, preprocessing fit membership, transformations, feature schemas, training configuration, code/runtime metadata and exported model hashes. Dataset source adapters cover CSV, JSONL/NDJSON, Parquet, Feather and Arrow IPC; Arrow support is an optional extra. Framework adapters now include PyTorch loops/Lightning, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost and Hugging Face Trainer/Datasets. The API is documented in [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
+0.9.0 — multi-format source provenance and fit-input consistency checks. TradeGuard now streams source identities from CSV, JSONL/NDJSON, SQLite tables/views, Parquet, Feather, Arrow IPC and columnar HDF5 groups. PyArrow and h5py remain optional dependencies. Framework adapters cover PyTorch loops/Lightning, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost and Hugging Face Trainer/Datasets. Where an input's sample count is unambiguous, fit adapters compare it with the supplied sample-ID count and report mismatches rather than accepting inconsistent provenance. See [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
 
 ## Install
 
@@ -42,8 +42,15 @@ For Parquet, Feather and Arrow IPC dataset support in a Python environment:
 python -m pip install -e ".[arrow]"
 ```
 
-The native Windows Studio installer bundles PyArrow so those formats can be
-inspected without a separate Python setup.
+For HDF5 source inspection in a Python environment:
+
+~~~bash
+python -m pip install -e ".[hdf5]"
+~~~
+
+SQLite support uses Python's standard library and needs no extra package. The
+native Windows Studio installer bundles PyArrow and h5py for both optional
+scientific data formats.
 
 ## Native desktop app — TradeGuard Studio
 
