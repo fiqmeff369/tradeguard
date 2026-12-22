@@ -5,7 +5,6 @@ monkey-patch frameworks or claim to discover arbitrary files loaded by a process
 """
 from __future__ import annotations
 
-import csv
 import hashlib
 import importlib.metadata
 import json
@@ -58,7 +57,9 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
     """Convert user metadata to bounded JSON-compatible values."""
     if depth > 8:
         return repr(value)[:500]
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if value is None or isinstance(value, (str, int, bool, float)):
         return value
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -124,17 +125,6 @@ def _file_snapshot(path: Path) -> dict[str, Any]:
         "mtime_ns": int(after.st_mtime_ns),
         "snapshot_stable": True,
     }
-
-
-def _csv_metadata(path: Path) -> tuple[list[str], int]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.reader(handle)
-        try:
-            columns = next(reader)
-        except StopIteration:
-            raise ValueError(f"CSV dataset is empty: {path.name}") from None
-        row_count = sum(1 for _ in reader)
-    return [str(column) for column in columns], row_count
 
 
 def _source_split_identity_digests(
@@ -1467,17 +1457,32 @@ def audit_training_manifest(
                 "for independent split identity verification."
             )
             continue
+        source_format = str(contract.get("format") or dataset.get("format") or "unknown")
+        if source_format not in available_dataset_formats():
+            checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
+            warnings.append(
+                f"Dataset {dataset_id!r} uses custom format {source_format!r}, "
+                "but its adapter is not registered in this audit environment."
+            )
+            continue
         try:
             source_path = _safe_project_path(root, dataset.get("path"), must_exist=True)
             source_identity = _source_split_identity_digests(
                 source_path,
-                format_name=contract.get("format") or dataset.get("format"),
+                format_name=source_format,
                 format_options=contract.get("format_options") or dataset.get("format_options"),
                 split_column=contract.get("split_column"),
                 row_id_column=contract.get("row_id_column"),
                 split_values=contract.get("split_values", {}),
             )
-        except (OSError, ValueError, TypeError, ImportError, DatasetFormatError, TrainingProvenanceError) as exc:
+        except ImportError as exc:
+            checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
+            warnings.append(
+                f"Dataset {dataset_id!r} requires an optional source-format dependency "
+                f"that is unavailable in this audit environment: {exc}"
+            )
+            continue
+        except (OSError, ValueError, TypeError, DatasetFormatError, TrainingProvenanceError) as exc:
             checks[f"dataset_{dataset_id}_source_split_identity"] = "FAIL"
             errors.append(
                 f"Dataset {dataset_id!r} source split identities could not be recomputed: {exc}"
@@ -1485,7 +1490,6 @@ def audit_training_manifest(
             continue
 
         source_ok = True
-        source_format = dataset.get("format", "unknown")
         if (
             isinstance(dataset.get("row_count"), int)
             and dataset["row_count"] != source_identity["row_count"]
