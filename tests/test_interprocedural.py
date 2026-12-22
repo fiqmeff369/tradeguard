@@ -34,7 +34,7 @@ def test_training_provenance_flows_through_helpers_and_transformer_fit(tmp_path:
     assert {
         (item["file"], item["line"])
         for item in report["interprocedural"]["safe_fit_sites"]
-    } == {("train.py", 9)}
+    } == {("train.py", 10)}
 
 
 def test_non_training_split_output_reaching_helper_fit_is_flagged(tmp_path: Path):
