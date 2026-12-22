@@ -240,7 +240,7 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 ## Current limitations
 
 - CSV quantiles on large datasets are estimates from a bounded deterministic sample; counts, extrema, means and duplicate timestamp counts use all rows.
-- Audit evidence records relative source path, size and modification time, but does not compute cryptographic SHA-256 checksums by default.
+- General file inventory evidence records relative source path, size and modification time without hashing every discovered file. The optional dataset-manifest workflow explicitly computes SHA-256 for the selected training CSV and confirms the row-level audit and manifest refer to the same stable bytes.
 - Project discovery is capped at 20,000 supported files per audit; reaching the cap is reported as NOT RUN for the unscanned remainder.
 - AST and notebook scanning is static and does not execute user code or prove runtime data flow. Clean scans are NOT RUN at the project-safety level.
 - Row-level temporal audit validates the configured CSV and split column, not the exact rows actually consumed by model training. Scaler input provenance and dynamic preprocessing still require review.
