@@ -21,6 +21,8 @@ class ComparisonReport:
 
 def compare_outputs(reference: Mapping[str, Any], actual: Mapping[str, Any], *, atol: float = 1e-5, rtol: float = 1e-4) -> ComparisonReport:
     """Compare named output tensors using NumPy tolerance rules."""
+    if not np.isfinite(atol) or not np.isfinite(rtol) or atol < 0 or rtol < 0:
+        raise ValueError("atol and rtol must be finite non-negative numbers")
     errors: list[str] = []
     metrics: dict[str, dict[str, float | int | bool]] = {}
     ref_keys, actual_keys = set(reference), set(actual)
@@ -87,5 +89,19 @@ def run_onnx(model_path: str, inputs: Mapping[str, Any], *, providers: list[str]
     if expected != supplied:
         raise ValueError(f"ONNX input names mismatch; expected={sorted(expected)}, supplied={sorted(supplied)}")
     feed = {name: np.asarray(value) for name, value in inputs.items()}
+    metadata = {item.name: item for item in session.get_inputs()}
+    for name, value in feed.items():
+        if np.issubdtype(value.dtype, np.number) and not np.isfinite(value).all():
+            raise ValueError(f"ONNX input {name!r} contains NaN or infinite values")
+        expected_shape = metadata[name].shape
+        if len(value.shape) != len(expected_shape):
+            raise ValueError(
+                f"ONNX input {name!r} rank mismatch; expected={len(expected_shape)}, supplied={len(value.shape)}"
+            )
+        for axis, (expected_dim, actual_dim) in enumerate(zip(expected_shape, value.shape)):
+            if isinstance(expected_dim, int) and expected_dim > 0 and expected_dim != actual_dim:
+                raise ValueError(
+                    f"ONNX input {name!r} dimension {axis} mismatch; expected={expected_dim}, supplied={actual_dim}"
+                )
     outputs = session.run(None, feed)
     return {meta.name: np.asarray(value) for meta, value in zip(session.get_outputs(), outputs)}
