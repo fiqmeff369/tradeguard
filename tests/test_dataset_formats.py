@@ -347,6 +347,42 @@ def test_sqlite_source_split_manifest_can_be_reaudited_and_discovered(tmp_path):
 
 
 @pytest.mark.skipif(importlib.util.find_spec("h5py") is None, reason="h5py optional extra is not installed")
+def test_quick_audit_uses_explicit_sqlite_table_options(tmp_path):
+    _sqlite_rows(tmp_path / "multiple.db", extra_table=True)
+    (tmp_path / "tradeguard_audit.json").write_text(
+        json.dumps({
+            "dataset_format_options": {
+                "multiple.db": {"table": "training_rows", "batch_size": 2}
+            }
+        }),
+        encoding="utf-8",
+    )
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "multiple.db"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "PASS"
+    assert result["details"]["row_count"] == 3
+
+
+def test_quick_audit_rejects_non_object_dataset_format_options(tmp_path):
+    _sqlite_rows(tmp_path / "training.sqlite")
+    (tmp_path / "tradeguard_audit.json").write_text(
+        json.dumps({"dataset_format_options": {"training.sqlite": "not-an-object"}}),
+        encoding="utf-8",
+    )
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "training.sqlite"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "FAIL"
+    assert "must be a JSON object" in result["details"]["error"]
+
+
 def test_hdf5_format_adapter_streams_grouped_columns_and_reaudits(tmp_path):
     import h5py
     import numpy as np
