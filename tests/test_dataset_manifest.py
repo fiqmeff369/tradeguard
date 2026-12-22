@@ -87,6 +87,7 @@ def test_exported_manifest_binds_exact_dataset_hash_counts_and_row_ids(tmp_path:
 def test_manifest_detects_dataset_byte_change_even_when_row_assignments_match(tmp_path: Path):
     dataset, config, _, _, _ = _export_and_audit(tmp_path)
     frame = pd.read_csv(dataset)
+    frame["close"] = frame["close"].astype("float64")
     frame.loc[0, "close"] += 0.25
     frame.to_csv(dataset, index=False)
 
@@ -170,6 +171,7 @@ def test_manifest_audit_does_not_pass_without_row_level_audit(tmp_path: Path):
 def test_manifest_binds_to_the_same_file_snapshot_seen_by_row_audit(tmp_path: Path):
     dataset, config, _, row_audit, _ = _export_and_audit(tmp_path)
     frame = pd.read_csv(dataset)
+    frame["close"] = frame["close"].astype("float64")
     frame.loc[0, "close"] += 1.0
     frame.to_csv(dataset, index=False)
 
