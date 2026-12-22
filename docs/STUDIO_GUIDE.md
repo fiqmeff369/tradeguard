@@ -61,7 +61,8 @@ The static checks include:
 - recognizable outputs from `train_test_split` and propagation of training-subset provenance through direct assignments and selected feature transformations;
 - random or non-temporal splitters, including the default shuffle behavior of `train_test_split`;
 - selected feature engineering operations such as shift, rolling, diff, pct_change, resample, merge/join, backfill/fillna, interpolation and expanding windows;
-- explicit target-versus-feature contract checks when `pipeline_audit.target_column` and `pipeline_audit.feature_columns` are provided.
+- explicit target-versus-feature contract checks when `pipeline_audit.target_column` and `pipeline_audit.feature_columns` are provided;
+- a bounded direct source-to-output dependency graph for assignments, with call names and lexical scope.
 
 Example:
 
@@ -74,7 +75,7 @@ Example:
 }
 ```
 
-Potentially unsafe code patterns are **WARNING** findings with file/line/cell evidence. A source scan that finishes without configured findings remains **NOT RUN** at the project-safety level: static analysis cannot prove how dynamic code behaves or which values reach the model at runtime. The analyzer does not resolve arbitrary function calls, dynamic imports, aliases through complex control flow, or runtime tensor contents. A negative shift can be intentional label construction; inspect its data-flow use before deciding.
+Potentially unsafe code patterns are **WARNING** findings with file/line/cell evidence. A source scan that finishes without configured findings remains **NOT RUN** at the project-safety level: static analysis cannot prove how dynamic code behaves or which values reach the model at runtime. The analyzer reports direct AST assignment edges (bounded to 20,000 per file), not runtime tensor lineage. It does not resolve arbitrary function calls, dynamic imports, or aliases through complex control flow. A syntactically invalid notebook cell is reported and skipped, while later code cells remain eligible for inspection. A negative shift can be intentional label construction; inspect its data-flow use before deciding.
 
 ### Actual row-level train/validation/test audit
 
