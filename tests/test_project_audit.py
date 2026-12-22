@@ -126,3 +126,20 @@ def test_quick_audit_runs_explicit_execution_config(tmp_path: Path):
     execution = next(item for item in result["results"] if item["check"] == "Execution scenario validation")
     assert execution["status"] == "PASS"
     assert execution["details"]["results"][0]["pnl"]["net_pnl"] > 0
+
+
+def test_quick_audit_validates_declared_temporal_splits(tmp_path: Path):
+    import json
+
+    config = {
+        "temporal_splits": {
+            "train": {"start": "2024-01-01", "end": "2025-01-01"},
+            "validation": {"start": "2025-01-01T01:30:00Z", "end": "2025-07-01"},
+            "test": {"start": "2025-07-01T01:30:00Z", "end": "2026-01-01"},
+            "purge_minutes": 90,
+        }
+    }
+    (tmp_path / "tradeguard_audit.json").write_text(json.dumps(config), encoding="utf-8")
+    result = run_quick_audit(tmp_path)
+    split = next(item for item in result["results"] if item["check"] == "Temporal train/validation/test split")
+    assert split["status"] == "PASS"
