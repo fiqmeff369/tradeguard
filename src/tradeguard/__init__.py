@@ -13,6 +13,7 @@ from tradeguard.dataset_formats import (
     inspect_dataset_file,
     iter_dataset_records,
     register_dataset_format_adapter,
+    registered_dataset_extensions,
 )
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     "compare_outputs", "inspect_onnx", "run_onnx", "simulate_round_trip",
     "audit_training_manifest", "available_dataset_formats", "get_dataset_format_adapter",
     "inspect_dataset_file", "iter_dataset_records", "register_dataset_format_adapter",
+    "registered_dataset_extensions",
     "validate_mtf_alignment", "validate_ohlcv",
 ]
 
