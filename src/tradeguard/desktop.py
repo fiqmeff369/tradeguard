@@ -568,7 +568,7 @@ class TradeGuardDesktop(ctk.CTk):
                 "Audit evidence: run ID, timestamps, runtime versions, source file sizes and modification times, configured limits, and per-check technical details.",
                 "Python AST analysis: parses Python modules without executing them and identifies scaler fitting before splits, fit on non-train inputs, and non-temporal splitters.",
                 "Notebook analysis: scans Jupyter code cells in notebook order, maps findings to cell/line, and never executes notebook code.",
-                "Feature data flow: traces selected train-split outputs through direct feature-transform assignments and reports preprocessing call sites.",
+                "Feature data flow: traces selected train-split outputs through direct assignments and feature transforms; interprocedural summaries follow selected provenance through helper parameters, returns and project-local imports.",
                 "Actual row-level temporal audit: reads the configured split column in CSV chunks; checks split labels, timestamp ranges, duplicate row IDs, label-end/horizon windows, purge and configured embargo gaps.",
                 "Declared split metadata: validates configured train/validation/test date boundaries, but is not a substitute for actual row-level validation.",
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
