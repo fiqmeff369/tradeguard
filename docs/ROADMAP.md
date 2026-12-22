@@ -30,9 +30,23 @@
 - [x] Quick Audit binding of manifest identity to row-level temporal audit
 - [x] Adversarial tests and scope-limit documentation
 
+### v0.7 — universal training provenance
+- [x] Framework-neutral run manifest and dataset/model hash binding
+- [x] PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom-loop hooks
+- [x] Runtime split and preprocessing fit membership evidence
+- [x] Reproducibility audit integrated into Quick Audit
+
+### v0.8 — multi-format datasets and expanded framework adapters
+- [x] Streaming CSV and JSONL/NDJSON dataset adapters
+- [x] Optional PyArrow adapters for Parquet, Feather and Arrow IPC
+- [x] Source-level sample identity re-audit for supported file formats
+- [x] Extensible custom dataset adapter registry
+- [x] PyTorch Lightning, LightGBM, CatBoost and Hugging Face integrations
+- [x] TensorFlow dataset and Hugging Face dataset metadata hooks
+
 ## Candidate next milestones
 
-- [ ] ONNX-vs-PyTorch end-to-end harness with model adapter interface
+- [ ] ONNX-vs-framework end-to-end harness with model adapter interface
 - [ ] Feature schema manifests (names, dtypes, units, order, scaling metadata)
 - [ ] Candle-close convention and timezone/session validators
 - [ ] MT5 integration example that exports inference input/output fixtures
