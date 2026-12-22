@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-import hashlib
 import json
 import math
 import os
@@ -156,7 +155,8 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
                 walk_errors.append({"path": str(path), "error": str(exc)})
                 continue
             files.append(path)
-            if len(files) >= max_files:
+            if len(files) > max_files:
+                files.pop()
                 scan_truncated = True
                 break
         if scan_truncated:
