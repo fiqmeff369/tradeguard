@@ -347,12 +347,13 @@ class _BlockFlow:
             }
             return
         if isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
-            self._record_calls(statement)
+            self._record_calls(statement.iter if isinstance(statement, (ast.For, ast.AsyncFor)) else statement.test)
             for child in statement.body + statement.orelse:
                 self._visit_statement(child)
             return
         if isinstance(statement, (ast.With, ast.AsyncWith)):
-            self._record_calls(statement)
+            for item in statement.items:
+                self._record_calls(item.context_expr)
             for child in statement.body:
                 self._visit_statement(child)
             return
