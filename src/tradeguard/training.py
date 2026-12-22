@@ -19,6 +19,14 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from tradeguard.dataset_formats import (
+    DatasetFormatError,
+    available_dataset_formats,
+    inspect_dataset_file,
+    iter_dataset_records,
+    normalize_dataset_format,
+)
+
 TRAINING_MANIFEST_SCHEMA = "tradeguard.training-run-manifest"
 TRAINING_MANIFEST_VERSION = 1
 ROW_ID_DIGEST_ALGORITHM = (
@@ -30,6 +38,10 @@ _KNOWN_FRAMEWORK_DISTRIBUTIONS = {
     "tensorflow": "tensorflow",
     "scikit-learn": "scikit-learn",
     "xgboost": "xgboost",
+    "lightgbm": "lightgbm",
+    "catboost": "catboost",
+    "lightning": "lightning",
+    "transformers": "transformers",
 }
 
 
@@ -124,14 +136,16 @@ def _csv_metadata(path: Path) -> tuple[list[str], int]:
     return [str(column) for column in columns], row_count
 
 
-def _csv_split_identity_digests(
+def _source_split_identity_digests(
     path: Path,
     *,
+    format_name: str,
+    format_options: Mapping[str, Any] | None,
     split_column: str,
     row_id_column: str,
     split_values: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Recompute split row identities from the registered CSV using disk-backed counts."""
+    """Recompute split identities from CSV, JSONL, Parquet, Feather or Arrow."""
     if not isinstance(split_values, Mapping) or not split_values:
         raise ValueError("A non-empty split_values mapping is required")
     if not isinstance(split_column, str) or not split_column.strip():
@@ -146,7 +160,8 @@ def _csv_split_identity_digests(
     missing_ids = 0
     unknown_labels: dict[str, int] = {}
     total_rows = 0
-    with tempfile.TemporaryDirectory(prefix="tradeguard-csv-identity-") as temp_dir:
+
+    with tempfile.TemporaryDirectory(prefix="tradeguard-source-identity-") as temp_dir:
         connection = sqlite3.connect(Path(temp_dir) / "identities.sqlite3")
         try:
             connection.execute(
@@ -155,42 +170,38 @@ def _csv_split_identity_digests(
                 "PRIMARY KEY(dataset_id, split_name, row_id))"
             )
             batch: list[tuple[str, str, str]] = []
-            with path.open("r", encoding="utf-8-sig", newline="") as handle:
-                reader = csv.DictReader(handle)
-                fieldnames = reader.fieldnames or []
-                missing_columns = [
-                    column for column in (split_column, row_id_column)
-                    if column not in fieldnames
-                ]
-                if missing_columns:
-                    raise ValueError(
-                        f"CSV source is missing identity columns: {missing_columns}"
+            for row in iter_dataset_records(
+                path,
+                format_name=format_name,
+                columns=[split_column, row_id_column],
+                options=format_options,
+            ):
+                total_rows += 1
+                raw_label = row.get(split_column)
+                split_name = lookup.get(str(raw_label)) if raw_label is not None else None
+                if split_name is None:
+                    label = str(raw_label) if raw_label is not None else "<missing>"
+                    unknown_labels[label] = unknown_labels.get(label, 0) + 1
+                    continue
+                row_id = row.get(row_id_column)
+                if row_id is None or not str(row_id).strip():
+                    missing_ids += 1
+                    continue
+                counts[split_name] += 1
+                batch.append(("source", split_name, str(row_id)))
+                if len(batch) >= 5000:
+                    connection.executemany(
+                        "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
+                        "VALUES (?, ?, ?, 1) ON CONFLICT(dataset_id, split_name, row_id) "
+                        "DO UPDATE SET occurrences = occurrences + 1",
+                        batch,
                     )
-                for row in reader:
-                    total_rows += 1
-                    raw_label = row.get(split_column)
-                    split_name = lookup.get(str(raw_label)) if raw_label is not None else None
-                    if split_name is None:
-                        label = str(raw_label) if raw_label is not None else "<missing>"
-                        unknown_labels[label] = unknown_labels.get(label, 0) + 1
-                        continue
-                    row_id = row.get(row_id_column)
-                    if row_id is None or not row_id.strip():
-                        missing_ids += 1
-                        continue
-                    counts[split_name] += 1
-                    batch.append(("source", split_name, row_id))
-                    if len(batch) >= 5000:
-                        connection.executemany(
-                            "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
-                            "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
-                            batch,
-                        )
-                        batch.clear()
+                    batch.clear()
             if batch:
                 connection.executemany(
-                    "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
-                    "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                    "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
+                    "VALUES (?, ?, ?, 1) ON CONFLICT(dataset_id, split_name, row_id) "
+                    "DO UPDATE SET occurrences = occurrences + 1",
                     batch,
                 )
             connection.commit()
