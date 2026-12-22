@@ -207,7 +207,9 @@ def audit_ohlcv_csv(
                             (valid_timestamps.diff().dropna() < pd.Timedelta(0)).sum()
                         )
                     previous_timestamp = valid_timestamps.iloc[-1]
-                    time_ns = valid_timestamps.astype("int64").to_numpy(dtype=np.int64)
+                    # Pandas 3.x may use microsecond datetime resolution by default.
+                    # Normalize explicitly because the interval arithmetic below is in nanoseconds.
+                    time_ns = valid_timestamps.astype("datetime64[ns, UTC]").astype("int64").to_numpy(dtype=np.int64)
                     unique_times, counts = np.unique(time_ns, return_counts=True)
                     connection.executemany(
                         "INSERT INTO timestamps(time_ns, occurrences) VALUES (?, ?) "
