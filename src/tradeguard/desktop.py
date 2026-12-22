@@ -575,7 +575,7 @@ class TradeGuardDesktop(ctk.CTk):
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
             ("Needs additional inputs or future work", [
-                "AST and notebook scanning is static analysis: it does not execute code, resolve all dynamic data flow, or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
+                "AST, notebook and interprocedural scanning is static analysis: it does not execute code, resolve dynamic dispatch or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
                 "Manifest binding proves the manifest matches the row-audited CSV bytes, schema, counts and row identities; the training pipeline must export it from the exact path passed to its loader. It does not independently observe arbitrary runtime file reads or scaler inputs.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
                 "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
