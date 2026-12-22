@@ -180,7 +180,7 @@ def test_tensorflow_dataset_adapter_records_cardinality_and_element_spec(tmp_pat
             return 12
 
     with TrainingRun(tmp_path) as run:
-        dataset_id = _register_training_split(run)
+        dataset_id = run.register_dataset("rows.csv")
         record = record_tensorflow_dataset(
             run,
             Dataset(),
@@ -210,7 +210,7 @@ def test_huggingface_dataset_adapter_records_schema_fingerprint_and_ids(tmp_path
             return self.columns[key]
 
     with TrainingRun(tmp_path) as run:
-        dataset_id = _register_training_split(run)
+        dataset_id = run.register_dataset("rows.csv")
         record = record_huggingface_dataset(
             run,
             HuggingFaceDataset(),
