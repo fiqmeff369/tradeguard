@@ -1080,7 +1080,7 @@ class TrainingRun:
             "fit_unique_row_id_count": None,
             "fit_row_id_digest": None,
             "expected_sample_count": expected_sample_count,
-            "sample_count_status": "NOT_VERIFIABLE",
+            "sample_count_status": None,
             "membership_status": "NOT_VERIFIABLE",
             "membership_detail": "Exact fit row IDs were not supplied.",
             "recorded_at_utc": _utc_now(),
