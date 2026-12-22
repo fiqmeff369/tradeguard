@@ -576,7 +576,7 @@ class TradeGuardDesktop(ctk.CTk):
             ]),
             ("Needs additional inputs or future work", [
                 "AST and notebook scanning is static analysis: it does not execute code, resolve all dynamic data flow, or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
-                "Actual row-level validation only describes the CSV and split labels named in tradeguard_audit.json. It does not prove the training code consumed exactly those rows or used the same scaler inputs.",
+                "Manifest binding proves the manifest matches the row-audited CSV bytes, schema, counts and row identities; the training pipeline must export it from the exact path passed to its loader. It does not independently observe arbitrary runtime file reads or scaler inputs.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
                 "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
                 "File SHA-256 hashing is not computed by default; file evidence uses relative path, size and modification time.",
