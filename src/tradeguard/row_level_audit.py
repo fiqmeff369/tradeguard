@@ -263,9 +263,9 @@ def audit_row_level_temporal_splits(
                         (split_name,),
                     ):
                         identity_digest.update(str(row_id).encode("utf-8"))
-                        identity_digest.update(b"\\0")
+                        identity_digest.update(b"\0")
                         identity_digest.update(str(int(occurrences)).encode("ascii"))
-                        identity_digest.update(b"\\n")
+                        identity_digest.update(b"\n")
                     row_id_digests_by_split[split_name] = identity_digest.hexdigest()
         finally:
             db.close()
