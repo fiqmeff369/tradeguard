@@ -137,3 +137,20 @@ def test_interprocedural_parse_error_is_reported(tmp_path: Path):
 
     assert report["status"] == "WARNING"
     assert report["parse_errors"]
+
+
+def test_project_source_byte_budget_is_reported_as_truncated(tmp_path: Path):
+    (tmp_path / "a.py").write_text("value_a = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("value_b = 2\n", encoding="utf-8")
+
+    report = analyze_interprocedural_project(
+        tmp_path,
+        max_total_source_bytes=13,
+    )
+
+    assert report["scan_truncated"] is True
+    assert report["source_bytes_analyzed"] <= 13
+    assert any(
+        item["reason"] == "project_source_size_limit"
+        for item in report["parse_errors"]
+    )
