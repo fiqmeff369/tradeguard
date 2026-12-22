@@ -285,6 +285,18 @@ def _infer_sample_count(value: Any, *, framework: str | None = None) -> int | No
             except (TypeError, ValueError, OverflowError):
                 pass
 
+    # Lightning datamodules and collections of dataloaders do not expose one
+    # unambiguous sample count at the Trainer.fit boundary.
+    if framework == "pytorch":
+        if callable(getattr(value, "train_dataloader", None)):
+            return None
+        if (
+            isinstance(value, (list, tuple))
+            and value
+            and all(getattr(item, "dataset", None) is not None for item in value)
+        ):
+            return None
+
     # A PyTorch DataLoader's len() is a batch count, not a sample count.
     # Only infer from the underlying dataset for standard full-coverage samplers.
     dataset = getattr(value, "dataset", None)
