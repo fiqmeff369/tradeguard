@@ -74,8 +74,6 @@ def scan_python_project(folder: str | Path, *, max_files: int = 500) -> dict[str
 
 def validate_temporal_splits(config: dict[str, Any]) -> dict[str, Any]:
     """Validate declared chronological train/validation/test boundaries and purge gaps."""
-    from datetime import timedelta
-
     import pandas as pd
 
     splits = config.get("temporal_splits")
