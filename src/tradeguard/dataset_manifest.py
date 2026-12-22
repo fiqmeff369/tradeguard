@@ -360,6 +360,29 @@ def audit_dataset_manifest(
         )
         if checks["dataset_size"] == "FAIL":
             errors.append("Dataset byte size does not match the manifest.")
+        row_snapshot_hash = row_audit.get("file_sha256")
+        if isinstance(row_snapshot_hash, str):
+            checks["row_audit_dataset_sha256"] = "PASS" if row_snapshot_hash == actual_hash else "FAIL"
+            if checks["row_audit_dataset_sha256"] == "FAIL":
+                errors.append("The dataset changed between row-level auditing and manifest verification; the two checks did not inspect the same file bytes.")
+        else:
+            checks["row_audit_dataset_sha256"] = "NOT RUN"
+            warnings.append("Row-level audit did not capture a file SHA-256 snapshot; exact byte continuity across checks cannot be proven.")
+        row_snapshot_size = row_audit.get("file_size_bytes")
+        checks["row_audit_dataset_size"] = (
+            "PASS" if isinstance(row_snapshot_size, int) and row_snapshot_size == int(stat.st_size)
+            else ("FAIL" if isinstance(row_snapshot_size, int) else "NOT RUN")
+        )
+        if checks["row_audit_dataset_size"] == "FAIL":
+            errors.append("The dataset byte size changed between row-level auditing and manifest verification.")
+        if row_audit.get("dataset_snapshot_stable") is False:
+            checks["row_audit_snapshot_stability"] = "FAIL"
+            errors.append("The row-level audit detected that the dataset changed while it was being read.")
+        elif row_audit.get("dataset_snapshot_stable") is True:
+            checks["row_audit_snapshot_stability"] = "PASS"
+        else:
+            checks["row_audit_snapshot_stability"] = "NOT RUN"
+            warnings.append("Row-level audit did not verify a stable dataset snapshot.")
         try:
             actual_columns = [str(column) for column in pd.read_csv(actual_dataset, nrows=0).columns]
         except Exception as exc:
