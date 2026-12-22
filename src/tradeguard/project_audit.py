@@ -38,7 +38,7 @@ IGNORED_DIRS = {
 }
 SUPPORTED_SUFFIXES = {".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json", ".yaml", ".yml", ".py", ".ipynb"}
 MAX_DISCOVERED_FILES = 20_000
-AUDIT_VERSION = "0.5.0"
+AUDIT_VERSION = "0.6.0"
 TIME_ALIASES = ("time", "timestamp", "datetime", "date", "bar_time", "candle_time")
 OPEN_ALIASES = ("open", "o")
 HIGH_ALIASES = ("high", "h")
