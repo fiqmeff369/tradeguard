@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.5.0 — alpha deep-leakage and data-integrity release. In addition to bounded-memory dataset checks, TradeGuard parses Python and Jupyter pipelines without executing them, tracks selected preprocessing and split flows, inspects actual row-level split assignments, and validates label horizons, purge, embargo and overlap conditions. APIs may change. Static analysis findings remain review signals; they do not prove runtime safety.
+0.6.0 — interprocedural provenance and training-manifest release. TradeGuard traces selected training-row provenance through project-local helper functions and imports, exports cryptographic dataset manifests from training pipelines, and binds manifest hashes, split counts and row-ID digests to the row-level audit. Static analysis and manifest evidence have explicit scope limits; neither guarantees runtime behavior.
 
 ## Install
 
