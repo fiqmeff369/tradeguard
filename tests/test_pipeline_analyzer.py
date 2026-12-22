@@ -186,3 +186,20 @@ def test_training_provenance_does_not_leak_across_function_scopes(tmp_path: Path
     report = analyze_pipeline_project(tmp_path)
 
     assert "scaler_fit_scope_unverified" in _rules(report)
+
+
+def test_invalid_notebook_cell_does_not_hide_later_cells(tmp_path: Path):
+    notebook = {
+        "cells": [
+            {"cell_type": "code", "source": ["def broken(:\n", "    pass\n"]},
+            {"cell_type": "code", "source": ["features = frame['close'].shift(-1)\n"]},
+        ]
+    }
+    (tmp_path / "partially_broken.ipynb").write_text(json.dumps(notebook), encoding="utf-8")
+
+    report = analyze_pipeline_project(tmp_path)
+
+    assert report["status"] == "WARNING"
+    assert "negative_shift" in _rules(report)
+    assert report["parse_errors"][0]["cell"] == 0
+    assert report["parse_errors"][0]["source_line"] == 1
