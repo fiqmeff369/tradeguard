@@ -273,7 +273,7 @@ python -m pytest
 - Python leakage scanning uses heuristics. No matches do not prove the dataset is free from future leakage. Temporal split checks validate only the boundaries declared in `tradeguard_audit.json`, not the actual rows selected by training code. Labels, rolling indicators, normalization, and feature engineering still need review.
 - An ONNX synthetic zero-input smoke test is not a representative-input test and does not establish PyTorch/ONNX/MT5 parity.
 - Execution scenarios are simplified estimates from explicit assumptions, not broker fill guarantees or tick-level replay.
-- Audit evidence records file paths relative to the project, file sizes and modification timestamps. SHA-256 file hashing is not enabled by default, so this metadata is not a cryptographic content identity.
+- General file inventory evidence records paths, sizes and modification timestamps without hashing every discovered file. The explicit training dataset manifest does compute SHA-256 for its CSV and binds the row-level audit to the same stable file snapshot.
 - For MTF checks, timestamps must mean **availability time**. Using a candle's opening timestamp when its values are only known at candle close can create false confidence.
 - Matching ONNX outputs does not prove MT5 uses the same raw data, preprocessing, feature order, or candle shift. Capture and compare the exact tensors passed into inference in each environment.
 - The execution model is a simplified calculator. Broker symbol specifications, tick size/value, contract size, account currency, commissions, swap schedules, stop execution, and liquidity differ.
