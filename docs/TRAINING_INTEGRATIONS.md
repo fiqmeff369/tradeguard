@@ -71,9 +71,10 @@ with TrainingRun(
         fit_row_ids=train_ids,
         library="scikit-learn",
     )
-    X_scaled = scaler.transform(X_train)
-    run.record_transform(
+    X_scaled = run.apply_transform(
         "StandardScaler.transform",
+        X_train,
+        scaler.transform,
         input_dataset_ids=[dataset_id],
         library="scikit-learn",
         parameters={"with_mean": True, "with_std": True},
@@ -186,6 +187,8 @@ provenance recorder does not require those framework packages.
 For a custom training stack, call the same lifecycle methods directly:
 
 ~~~python
+from tradeguard.training import TrainingRun
+
 with TrainingRun(PROJECT, framework="custom", training_entrypoint="train.py") as run:
     dataset_id, data = run.load_dataset("data/train.parquet", custom_loader)
     run.record_split(dataset_id, "train", train_sample_ids)
@@ -196,8 +199,10 @@ with TrainingRun(PROJECT, framework="custom", training_entrypoint="train.py") as
         library="my-ml-package",
         parameters={"method": "robust"},
     )
-    run.record_transform(
+    features = run.apply_transform(
         "feature_builder",
+        data,
+        build_features,
         input_dataset_ids=[dataset_id],
         library="my-feature-library",
         parameters={"lookback": 128},
@@ -225,7 +230,11 @@ internals, or infer sample identities from tensor values. The strongest workflow
 routes the real loader and fit calls through TradeGuard and provides the exact
 stable sample IDs from the pipeline's actual split outputs.
 
-A file hash proves the bytes of the registered file. The loader wrapper verifies
+The loader wrapper hashes the source before calling the supplied data-loader function,
+then re-hashes it when the loader returns. This binds the recorded source bytes to
+that call boundary, although TradeGuard cannot prove that an arbitrary loader
+implementation did not ignore its path argument. The wrapper also captures basic
+loaded-object type, length and shape metadata. The loader wrapper verifies
 that the file hash is unchanged when the loader returns. A split digest proves
 the order-independent multiset of IDs supplied to record_split. A fit
 membership result is PASS only when exact fit IDs were supplied and are
