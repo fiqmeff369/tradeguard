@@ -543,7 +543,7 @@ class TradeGuardDesktop(ctk.CTk):
                 "MTF timestamp availability: identifies source timestamps later than a supplied decision timestamp.",
                 "ONNX validation: structural checker plus a bounded synthetic zero-input runtime smoke test when the model has supported static input shapes.",
                 "Dataset profiling: date coverage, OHLCV descriptive statistics, interval gaps, volume and spread percentiles when a spread column exists.",
-                "Leakage heuristics: scans Python source for suspicious negative shifts, backfills, centered rolling windows, fit_transform and random splits. No matches are not proof of safety.",
+                "Leakage checks: scans Python source for suspicious patterns and validates declared train/validation/test chronology plus purge gaps from tradeguard_audit.json. Neither proves the actual training pipeline is safe.",
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
             ("Needs additional inputs or future work", [
