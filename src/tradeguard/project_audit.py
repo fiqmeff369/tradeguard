@@ -25,7 +25,11 @@ from tradeguard.pipeline_analyzer import analyze_pipeline_project
 from tradeguard.row_level_audit import audit_row_level_temporal_splits
 from tradeguard.dataset_manifest import audit_dataset_manifest
 from tradeguard.training import audit_training_manifest
-from tradeguard.dataset_formats import inspect_dataset_file
+from tradeguard.dataset_formats import (
+    get_dataset_format_adapter,
+    inspect_dataset_file,
+    registered_dataset_extensions,
+)
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.streaming import (
     DEFAULT_CHUNK_SIZE,
@@ -150,6 +154,7 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
     def on_walk_error(error: OSError) -> None:
         walk_errors.append({"path": str(getattr(error, "filename", "") or root), "error": str(error)})
 
+    supported_suffixes = SUPPORTED_SUFFIXES | set(registered_dataset_extensions())
     for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False, onerror=on_walk_error):
         base = Path(current)
         dirnames[:] = sorted(
@@ -158,7 +163,7 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
         )
         for filename in sorted(filenames):
             path = base / filename
-            if path.is_symlink() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            if path.is_symlink() or path.suffix.lower() not in supported_suffixes:
                 continue
             try:
                 stat = path.stat()
@@ -213,6 +218,12 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
                 ".py": "Python source file",
                 ".ipynb": "Jupyter notebook",
             }
+            for extension in registered_dataset_extensions():
+                try:
+                    adapter = get_dataset_format_adapter(path=Path(f"dataset{extension}"))
+                    type_map.setdefault(extension, f"{adapter.format_name} dataset")
+                except Exception:
+                    continue
             item = {
                 "path": str(path),
                 "relative_path": relative,
@@ -555,9 +566,7 @@ def run_quick_audit(
                 details={"size_bytes": item.get("size_bytes")}, source_path=path,
             )
 
-        elif path.suffix.lower() in {
-            ".jsonl", ".ndjson", ".parquet", ".pq", ".feather", ".arrow", ".ipc"
-        }:
+        elif path.suffix.lower() in (set(registered_dataset_extensions()) - {".csv"}):
             try:
                 source_info = inspect_dataset_file(path)
                 add_result(
