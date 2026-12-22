@@ -254,8 +254,7 @@ class PyArrowDatasetAdapter:
                 return
             except (pa.ArrowInvalid, pa.ArrowIOError):
                 table = feather.read_table(path, columns=selected)
-                yield from table.to_batches(max_chunksize=batch_size)[0].to_pylist() if table.num_rows else ()
-                for batch in table.to_batches(max_chunksize=batch_size)[1:]:
+                for batch in table.to_batches(max_chunksize=batch_size):
                     yield from batch.to_pylist()
                 return
 
@@ -316,9 +315,12 @@ def normalize_dataset_format(format_name: str | None, path: str | Path | None = 
 
 
 def get_dataset_format_adapter(format_name: str | None = None, path: str | Path | None = None) -> DatasetFormatAdapter:
-    name = normalize_dataset_format(format_name, path)
-    if name == "unknown" and path is not None:
-        name = _EXTENSION_FORMATS.get(Path(path).suffix.lower(), "unknown")
+    if format_name is None and path is not None:
+        suffix = Path(path).suffix.lower()
+        name = _EXTENSION_FORMATS.get(suffix, suffix.lstrip(".") or "unknown")
+        name = _FORMAT_ALIASES.get(name, name)
+    else:
+        name = normalize_dataset_format(format_name, path)
     if name not in _ADAPTERS:
         raise DatasetFormatError(
             f"Unsupported dataset format {name!r}. Built-in formats: {', '.join(sorted(_ADAPTERS))}."
