@@ -1,6 +1,7 @@
 """Actual row-level temporal split and label-window validation."""
 from __future__ import annotations
 
+import hashlib
 import math
 import sqlite3
 import tempfile
@@ -253,6 +254,19 @@ def audit_row_level_temporal_splits(
             timestamp_cross_split = int(db.execute(
                 "SELECT COUNT(*) FROM (SELECT time_ns FROM split_timestamps GROUP BY time_ns HAVING COUNT(DISTINCT split_name) > 1)"
             ).fetchone()[0])
+            row_id_digests_by_split: dict[str, str] = {}
+            if row_id_col:
+                for split_name in split_names:
+                    identity_digest = hashlib.sha256()
+                    for row_id, occurrences in db.execute(
+                        "SELECT row_id, occurrences FROM row_ids WHERE split_name = ? ORDER BY row_id",
+                        (split_name,),
+                    ):
+                        identity_digest.update(str(row_id).encode("utf-8"))
+                        identity_digest.update(b"\\0")
+                        identity_digest.update(str(int(occurrences)).encode("ascii"))
+                        identity_digest.update(b"\\n")
+                    row_id_digests_by_split[split_name] = identity_digest.hexdigest()
         finally:
             db.close()
 
@@ -401,6 +415,9 @@ def audit_row_level_temporal_splits(
         "missing_split_rows": int(missing_split_rows),
         "duplicate_row_id_values": duplicate_ids,
         "cross_split_row_id_values": cross_split_ids,
+        "row_id_digests_by_split": row_id_digests_by_split,
+        "row_id_digest_algorithm": "sha256(sorted UTF-8 row IDs; each record is id NUL occurrence LF)",
+        "missing_row_ids": int(missing_row_ids),
         "timestamp_values_in_multiple_splits": int(timestamp_cross_split),
         "label_config": {
             "label_end_time_column": label_end_col,
