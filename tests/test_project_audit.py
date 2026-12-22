@@ -200,7 +200,7 @@ def test_quick_audit_records_run_metadata_evidence_and_progress(tmp_path: Path):
         quantile_sample_size=2,
     )
 
-    assert result["audit_version"] == "0.4.1"
+    assert result["audit_version"] == "0.5.0"
     assert result["run_id"]
     assert result["completed_at"]
     assert result["duration_seconds"] >= 0
