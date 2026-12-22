@@ -129,7 +129,32 @@ single table/view automatically; when a database contains multiple tables,
 supply format_options={"table": "training_rows"}. HDF5 expects a group whose
 direct child datasets share one row dimension; select the group using
 format_options={"group": "/training"}. Both adapters stream only selected
-columns in bounded batches. Metadata inspection records row count and columns. Source split
+columns in bounded batches. Metadata inspection records row count and columns.
+
+For desktop Quick Audit, select a table or group per source file in
+tradeguard_audit.json:
+
+~~~json
+{
+  "dataset_format_options": {
+    "datasets/prices.sqlite": {
+      "table": "training_rows",
+      "batch_size": 8192
+    },
+    "datasets/features.h5": {
+      "group": "/training",
+      "batch_size": 4096
+    }
+  }
+}
+~~~
+
+The keys may be project-relative paths or unique file names. Explicit source
+selection is required when a SQLite database has multiple tables/views or an
+HDF5 file has its tabular datasets inside a non-root group. TradeGuard never
+guesses which table/group is the training dataset.
+
+Source split
 audits stream selected identity columns in batches and use a temporary SQLite
 index for exact duplicate-aware row-ID digests; they do not need to materialize
 the entire dataset in memory for CSV, JSONL/NDJSON, SQLite, Parquet, Feather,
