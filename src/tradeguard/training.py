@@ -243,6 +243,38 @@ class TrainingRun:
         self.config = _json_safe(config or {})
         self.seed = _json_safe(seed)
         self.metadata = _json_safe(metadata or {})
+        entrypoint_record = None
+        if training_entrypoint:
+            try:
+                entrypoint_path = _safe_project_path(
+                    self.project_root, training_entrypoint, must_exist=True
+                )
+                entrypoint_snapshot = _file_snapshot(entrypoint_path)
+                entrypoint_record = {
+                    "path": entrypoint_path.relative_to(self.project_root).as_posix(),
+                    "sha256": entrypoint_snapshot["sha256"],
+                    "size_bytes": entrypoint_snapshot["size_bytes"],
+                }
+            except (OSError, ValueError, TrainingProvenanceError):
+                entrypoint_record = None
+        dependency_records = []
+        for dependency_file in (
+            "pyproject.toml", "requirements.txt", "requirements.lock",
+            "poetry.lock", "uv.lock", "Pipfile.lock",
+            "environment.yml", "environment.yaml", "conda-lock.yml",
+        ):
+            candidate = self.project_root / dependency_file
+            if candidate.is_file():
+                snapshot = _file_snapshot(candidate)
+                dependency_records.append({
+                    "path": dependency_file,
+                    "sha256": snapshot["sha256"],
+                    "size_bytes": snapshot["size_bytes"],
+                })
+        self.source_provenance = {
+            "training_entrypoint_file": entrypoint_record,
+            "dependency_files": dependency_records,
+        }
         self.started_at_utc = _utc_now()
         self.finished_at_utc: str | None = None
         self.status = "RUNNING"
@@ -847,6 +879,7 @@ class TrainingRun:
                 "config": self.config,
                 "metadata": self.metadata,
             },
+            "source_provenance": self.source_provenance,
             "datasets": list(self.datasets.values()),
             "splits": list(self.splits),
             "preprocessing": list(self.preprocessing),
@@ -1150,6 +1183,58 @@ def audit_training_manifest(
         warnings.append("A local Git code revision was not available for this run.")
     else:
         checks["code_revision"] = "PASS"
+
+    source_provenance = payload.get("source_provenance")
+    if not isinstance(source_provenance, dict):
+        source_provenance = {}
+    entrypoint_record = source_provenance.get("training_entrypoint_file")
+    if isinstance(entrypoint_record, dict):
+        try:
+            entrypoint_path = _safe_project_path(
+                root, entrypoint_record.get("path"), must_exist=True
+            )
+            entrypoint_snapshot = _file_snapshot(entrypoint_path)
+            entrypoint_ok = (
+                entrypoint_record.get("sha256") == entrypoint_snapshot["sha256"]
+                and entrypoint_record.get("size_bytes") == entrypoint_snapshot["size_bytes"]
+            )
+        except (OSError, ValueError, TrainingProvenanceError):
+            entrypoint_ok = False
+        checks["training_entrypoint_source"] = "PASS" if entrypoint_ok else "FAIL"
+        if not entrypoint_ok:
+            errors.append("Training entrypoint source file is missing or has changed.")
+    else:
+        checks["training_entrypoint_source"] = "WARNING"
+        warnings.append("The training entrypoint was not bound to a readable source file.")
+
+    dependency_records = source_provenance.get("dependency_files")
+    dependency_records = dependency_records if isinstance(dependency_records, list) else []
+    for index, dependency in enumerate(dependency_records):
+        if not isinstance(dependency, dict):
+            checks[f"dependency_file_{index}"] = "FAIL"
+            errors.append(f"Dependency file record {index} is invalid.")
+            continue
+        try:
+            dependency_path = _safe_project_path(
+                root, dependency.get("path"), must_exist=True
+            )
+            dependency_snapshot = _file_snapshot(dependency_path)
+            dependency_ok = (
+                dependency.get("sha256") == dependency_snapshot["sha256"]
+                and dependency.get("size_bytes") == dependency_snapshot["size_bytes"]
+            )
+        except (OSError, ValueError, TrainingProvenanceError):
+            dependency_ok = False
+        checks[f"dependency_file_{index}"] = "PASS" if dependency_ok else "FAIL"
+        if not dependency_ok:
+            errors.append(
+                f"Dependency file {dependency.get('path')!r} is missing or has changed."
+            )
+    if not dependency_records:
+        checks["dependency_files"] = "WARNING"
+        warnings.append("No dependency lock or project metadata file was bound to this run.")
+    else:
+        checks["dependency_files"] = "PASS"
 
     status = "FAIL" if errors else ("WARNING" if warnings else "PASS")
     summary = (
