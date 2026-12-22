@@ -37,6 +37,7 @@ FEATURE_TRANSFORM_METHODS = {
 }
 MAX_SOURCE_BYTES = 2_000_000
 MAX_SOURCE_FILES = 2_000
+MAX_DATA_FLOW_EDGES = 20_000
 
 
 def _name(node: ast.AST | None) -> str:
@@ -150,6 +151,8 @@ class _PipelineVisitor(ast.NodeVisitor):
         self.events: list[dict[str, Any]] = []
         self.split_events: list[dict[str, Any]] = []
         self.fit_events: list[dict[str, Any]] = []
+        self.data_flow_edges: list[dict[str, Any]] = []
+        self.data_flow_truncated = False
 
     @property
     def scope(self) -> str:
@@ -254,10 +257,32 @@ class _PipelineVisitor(ast.NodeVisitor):
                 scope_training.update(target_names[::2])
         source_names = {
             child.id for child in ast.walk(node.value)
-            if isinstance(child, ast.Name)
+            if isinstance(child, ast.Name) and child.id not in target_names
         } if isinstance(node.value, ast.AST) else set()
         if source_names & scope_training:
             scope_training.update(target_names)
+
+        operation_names = sorted({
+            _dotted(child.func)
+            for child in ast.walk(node.value)
+            if isinstance(child, ast.Call)
+        }) if isinstance(node.value, ast.AST) else []
+        edge_line = int(getattr(node, "lineno", 1))
+        if target_names and source_names:
+            for output in target_names:
+                for source_name in sorted(source_names):
+                    if len(self.data_flow_edges) >= MAX_DATA_FLOW_EDGES:
+                        self.data_flow_truncated = True
+                        break
+                    self.data_flow_edges.append({
+                        "source": source_name,
+                        "output": output,
+                        "operations": operation_names[:12],
+                        "line": edge_line,
+                        "scope": self.scope,
+                    })
+                if self.data_flow_truncated:
+                    break
         if self._contains_split_call(node.value):
             self.events.append({
                 "kind": "split_assignment",
@@ -492,7 +517,13 @@ def _analyze_document(
         "parse_error": None,
         "findings": findings,
         "events": sorted(visitor.events, key=lambda item: item.get("line", 0)),
-        "data_flow": [
+        "data_flow": {
+            "direct_edges": visitor.data_flow_edges,
+            "edge_count": len(visitor.data_flow_edges),
+            "truncated": visitor.data_flow_truncated,
+            "scope": "direct AST assignment dependencies only; not runtime tensor lineage",
+        },
+        "feature_transform_events": [
             event for event in visitor.events if event.get("kind") == "feature_transform"
         ],
         "summary": {
