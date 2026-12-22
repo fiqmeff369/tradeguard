@@ -348,8 +348,10 @@ class TradeGuardDesktop(ctk.CTk):
             messagebox.showwarning("Report history", f"Audit completed, but local history could not be saved: {exc}")
         self.current_audit = audit
         self.run_button.configure(state="normal", text="Run Quick Audit")
-        self.progress_label.configure(text=f"Audit finished · {audit['created_at']}")
         self._show_scan(self.project_scan or scan_project(audit["project_path"]))
+        self.progress_label.configure(
+            text=f"Audit finished · {audit.get('duration_seconds', 0):.1f}s · {audit.get('created_at', '')}"
+        )
         self._render_audit(audit)
 
     def _audit_failed(self, error: str) -> None:
@@ -411,7 +413,7 @@ class TradeGuardDesktop(ctk.CTk):
         foot.pack(fill="x", pady=(10, 7))
         ctk.CTkLabel(
             foot,
-            text="Important limits: source-code leakage scanning is heuristic; synthetic ONNX smoke tests are not model parity; execution scenarios use your supplied assumptions and are not broker fills. Review every WARNING and NOT RUN result.",
+            text="Important limits: leakage scanning is heuristic; ONNX smoke tests are not model parity; execution scenarios are not broker fills. Large-file quantiles may be estimated. File evidence uses size and modification time, not a cryptographic hash. Review every WARNING and NOT RUN result.",
             text_color=MUTED, wraplength=900, justify="left",
             font=ctk.CTkFont(size=10)
         ).pack(anchor="w", padx=12, pady=11)
@@ -468,7 +470,10 @@ class TradeGuardDesktop(ctk.CTk):
         box = ctk.CTkTextbox(details, fg_color="#0E1511", text_color="#D4E0D7",
                              font=ctk.CTkFont(size=10, family="Consolas"))
         box.pack(fill="both", expand=True, padx=18, pady=(0, 18))
-        box.insert("end", _json_text(item.get("details", {})))
+        box.insert("end", _json_text({
+            "evidence": item.get("evidence", {}),
+            "technical_details": item.get("details", {}),
+        }))
         box.configure(state="disabled")
 
     def _export_audit(self, audit: dict[str, Any]) -> None:
