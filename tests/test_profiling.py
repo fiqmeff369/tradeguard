@@ -23,6 +23,7 @@ def test_profile_reports_date_range_gaps_and_spread_distribution():
     assert report["rows"] == 3
     assert report["first_timestamp_utc"].startswith("2026-01-01T00:00")
     assert report["gap_steps"] == 1
+    assert report["estimated_missing_intervals"] == 1
     assert report["spread_stats"]["p90"] > 0
     assert report["spread_stats"]["zero_rows"] == 1
     assert report["zero_volume_rows"] == 1
