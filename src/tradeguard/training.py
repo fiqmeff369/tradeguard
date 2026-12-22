@@ -17,7 +17,7 @@ import tempfile
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 from tradeguard.dataset_formats import (
     DatasetFormatError,
@@ -1441,22 +1441,24 @@ def audit_training_manifest(
                 "its split digests cannot be recomputed from the source file."
             )
             continue
-        if dataset.get("format") != "csv":
+        if contract.get("source_verification") != "adapter":
             checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
             warnings.append(
-                f"Dataset {dataset_id!r} is not CSV; direct source split identity "
-                "recomputation is not available for this format."
+                f"Dataset {dataset_id!r} has no registered source-format adapter "
+                "for independent split identity verification."
             )
             continue
         try:
             source_path = _safe_project_path(root, dataset.get("path"), must_exist=True)
-            source_identity = _csv_split_identity_digests(
+            source_identity = _source_split_identity_digests(
                 source_path,
+                format_name=contract.get("format") or dataset.get("format"),
+                format_options=contract.get("format_options") or dataset.get("format_options"),
                 split_column=contract.get("split_column"),
                 row_id_column=contract.get("row_id_column"),
                 split_values=contract.get("split_values", {}),
             )
-        except (OSError, ValueError, TypeError, TrainingProvenanceError) as exc:
+        except (OSError, ValueError, TypeError, ImportError, DatasetFormatError, TrainingProvenanceError) as exc:
             checks[f"dataset_{dataset_id}_source_split_identity"] = "FAIL"
             errors.append(
                 f"Dataset {dataset_id!r} source split identities could not be recomputed: {exc}"
@@ -1464,30 +1466,31 @@ def audit_training_manifest(
             continue
 
         source_ok = True
+        source_format = dataset.get("format", "unknown")
         if (
             isinstance(dataset.get("row_count"), int)
             and dataset["row_count"] != source_identity["row_count"]
         ):
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV row count differs from the registered snapshot."
+                f"Dataset {dataset_id!r} source {source_format} row count differs from the registered snapshot."
             )
         if source_identity["cross_split_overlap_count"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains "
+                f"Dataset {dataset_id!r} source {source_format} contains "
                 f"{source_identity['cross_split_overlap_count']} sample IDs assigned to more than one split."
             )
         if source_identity["missing_row_ids"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains "
+                f"Dataset {dataset_id!r} source {source_format} contains "
                 f"{source_identity['missing_row_ids']} rows with missing sample IDs."
             )
         if source_identity["unmapped_split_labels"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains split labels outside the "
+                f"Dataset {dataset_id!r} source {source_format} contains split labels outside the "
                 f"declared identity contract: {source_identity['unmapped_split_labels']}."
             )
         for split_name, digest in source_identity["row_id_digests"].items():
@@ -1502,13 +1505,13 @@ def audit_training_manifest(
                 source_ok = False
                 errors.append(
                     f"Dataset {dataset_id!r} split {split_name!r} row-ID digest differs "
-                    "from the registered source CSV."
+                    f"from the registered source {source_format}."
                 )
             if split_record.get("row_count") != source_identity["split_row_counts"][split_name]:
                 source_ok = False
                 errors.append(
                     f"Dataset {dataset_id!r} split {split_name!r} row count differs "
-                    "from the registered source CSV."
+                    f"from the registered source {source_format}."
                 )
         checks[f"dataset_{dataset_id}_source_split_identity"] = (
             "PASS" if source_ok else "FAIL"
