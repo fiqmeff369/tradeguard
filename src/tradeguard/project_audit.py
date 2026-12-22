@@ -24,6 +24,7 @@ from tradeguard.leakage import scan_python_project, validate_temporal_splits
 from tradeguard.pipeline_analyzer import analyze_pipeline_project
 from tradeguard.row_level_audit import audit_row_level_temporal_splits
 from tradeguard.dataset_manifest import audit_dataset_manifest
+from tradeguard.training import audit_training_manifest
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.streaming import (
     DEFAULT_CHUNK_SIZE,
@@ -622,6 +623,31 @@ def run_quick_audit(
                     file=item["relative_path"], check="Training dataset manifest binding",
                     status=manifest_report["status"], summary=manifest_report["summary"],
                     details=manifest_report, source_path=config_path,
+                )
+            if "training_run_manifest_audit" in config:
+                training_config = config.get("training_run_manifest_audit")
+                if not isinstance(training_config, dict):
+                    training_report = {
+                        "status": "FAIL",
+                        "summary": "training_run_manifest_audit must be a JSON object.",
+                        "checks": {"configuration": "FAIL"},
+                        "errors": ["Invalid training-run manifest audit configuration."],
+                        "warnings": [],
+                    }
+                else:
+                    training_report = audit_training_manifest(
+                        root,
+                        manifest_json=training_config.get(
+                            "manifest_json",
+                            "artifacts/tradeguard_training_manifest.json",
+                        ),
+                        expected_run_id=training_config.get("expected_run_id"),
+                        require_completed=bool(training_config.get("require_completed", True)),
+                    )
+                add_result(
+                    file=item["relative_path"], check="Training run reproducibility manifest",
+                    status=training_report["status"], summary=training_report["summary"],
+                    details=training_report, source_path=config_path,
                 )
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             add_result(
