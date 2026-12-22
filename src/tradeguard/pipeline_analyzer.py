@@ -145,6 +145,7 @@ class _PipelineVisitor(ast.NodeVisitor):
         self.import_aliases: dict[str, str] = {}
         self.scaler_variables: set[str] = set()
         self.splitter_variables: set[str] = set()
+        self.training_variables: set[str] = set()
         self.findings: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.split_events: list[dict[str, Any]] = []
@@ -244,6 +245,18 @@ class _PipelineVisitor(ast.NodeVisitor):
             self.scaler_variables.update(target_names)
         if any(name in SPLIT_FUNCTIONS for name in call_names):
             self.splitter_variables.update(target_names)
+            split_factory = any(
+                name in {"train_test_split"} or name.endswith(".train_test_split")
+                for name in call_names
+            )
+            if split_factory:
+                self.training_variables.update(target_names[::2])
+        source_names = {
+            child.id for child in ast.walk(node.value)
+            if isinstance(child, ast.Name)
+        } if isinstance(node.value, ast.AST) else set()
+        if source_names & self.training_variables:
+            self.training_variables.update(target_names)
         if self._contains_split_call(node.value):
             self.events.append({
                 "kind": "split_assignment",
@@ -345,7 +358,10 @@ class _PipelineVisitor(ast.NodeVisitor):
                     "line": line,
                     "scope": self.scope,
                     "is_fit_transform": method == "fit_transform",
-                    "training_named_input": _is_train_name(input_expr.split(".")[0]) if input_expr else False,
+                    "training_named_input": (
+                    _is_train_name(input_expr.split(".")[0])
+                    or input_expr.split(".")[0] in self.training_variables
+                ) if input_expr else False,
                 }
                 self.fit_events.append(event)
                 self.events.append(event)
@@ -463,6 +479,7 @@ def _analyze_document(
             "split_calls": len(visitor.split_events),
             "transformer_fit_calls": len(visitor.fit_events),
             "scaler_variables_detected": sorted(visitor.scaler_variables),
+            "training_variables_traced": sorted(visitor.training_variables),
         },
     }
 
