@@ -8,6 +8,11 @@ from tradeguard.training import TrainingRun, audit_training_manifest
 def _create_complete_run(root: Path, run_id: str = "complete-run") -> Path:
     (root / ".git").mkdir(exist_ok=True)
     (root / ".git" / "HEAD").write_text("a" * 40, encoding="utf-8")
+    (root / "train.py").write_text("# training entrypoint\n", encoding="utf-8")
+    (root / "pyproject.toml").write_text(
+        "[project]\nname = 'example-training-project'\n",
+        encoding="utf-8",
+    )
     (root / "data").mkdir(exist_ok=True)
     (root / "data" / "rows.csv").write_text(
         "sample_id,split,value\na,train,1\nb,train,2\nc,validation,3\n",
@@ -90,6 +95,25 @@ def test_audit_training_manifest_detects_fit_membership_failure(tmp_path):
     report = audit_training_manifest(tmp_path)
     assert report["status"] == "FAIL"
     assert report["checks"]["fit_0_membership"] == "FAIL"
+
+
+def test_audit_training_manifest_detects_entrypoint_source_change(tmp_path):
+    _create_complete_run(tmp_path)
+    (tmp_path / "train.py").write_text("# modified training entrypoint\n", encoding="utf-8")
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "FAIL"
+    assert report["checks"]["training_entrypoint_source"] == "FAIL"
+
+
+def test_audit_training_manifest_detects_dependency_file_change(tmp_path):
+    _create_complete_run(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'changed-training-project'\n",
+        encoding="utf-8",
+    )
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "FAIL"
+    assert report["checks"]["dependency_file_0"] == "FAIL"
 
 
 def test_audit_training_manifest_detects_expected_run_mismatch(tmp_path):
