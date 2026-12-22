@@ -18,7 +18,7 @@ import pandas as pd
 
 MANIFEST_SCHEMA = "tradeguard.dataset-manifest"
 MANIFEST_SCHEMA_VERSION = 1
-ROW_ID_DIGEST_ALGORITHM = "sha256(sorted UTF-8 row IDs; each record is id NUL occurrence LF)"
+ROW_ID_DIGEST_ALGORITHM = "sha256(sorted rows; uint64-BE ID byte length + UTF-8 ID + uint64-BE occurrence count)"
 DEFAULT_CHUNKSIZE = 100_000
 
 
@@ -117,10 +117,10 @@ def _dataset_identity(
                     (split_name,),
                 )
                 for row_id, occurrences in cursor:
-                    digest.update(str(row_id).encode("utf-8"))
-                    digest.update(b"\0")
-                    digest.update(str(int(occurrences)).encode("ascii"))
-                    digest.update(b"\n")
+                    encoded_id = str(row_id).encode("utf-8")
+                    digest.update(len(encoded_id).to_bytes(8, "big"))
+                    digest.update(encoded_id)
+                    digest.update(int(occurrences).to_bytes(8, "big"))
                 digests[split_name] = digest.hexdigest()
         finally:
             db.close()
