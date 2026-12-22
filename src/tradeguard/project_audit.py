@@ -21,6 +21,8 @@ import pandas as pd
 
 from tradeguard.execution_audit import audit_execution_scenarios
 from tradeguard.leakage import scan_python_project, validate_temporal_splits
+from tradeguard.pipeline_analyzer import analyze_pipeline_project
+from tradeguard.row_level_audit import audit_row_level_temporal_splits
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.streaming import (
     DEFAULT_CHUNK_SIZE,
@@ -33,9 +35,9 @@ IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
 }
-SUPPORTED_SUFFIXES = {".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json", ".yaml", ".yml", ".py"}
+SUPPORTED_SUFFIXES = {".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json", ".yaml", ".yml", ".py", ".ipynb"}
 MAX_DISCOVERED_FILES = 20_000
-AUDIT_VERSION = "0.4.1"
+AUDIT_VERSION = "0.5.0"
 TIME_ALIASES = ("time", "timestamp", "datetime", "date", "bar_time", "candle_time")
 OPEN_ALIASES = ("open", "o")
 HIGH_ALIASES = ("high", "h")
@@ -195,6 +197,7 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
                 ".yaml": "YAML configuration",
                 ".yml": "YAML configuration",
                 ".py": "Python source file",
+                ".ipynb": "Jupyter notebook",
             }
             item = {
                 "path": str(path),
@@ -548,6 +551,8 @@ def run_quick_audit(
         emit_progress(index, "file_complete", relative)
 
     python_files = [item for item in scan["files"] if Path(item["path"]).suffix.lower() == ".py"]
+    notebook_files = [item for item in scan["files"] if Path(item["path"]).suffix.lower() == ".ipynb"]
+    source_files = python_files + notebook_files
     if python_files:
         leakage = scan_python_project(root)
         add_result(
@@ -568,6 +573,7 @@ def run_quick_audit(
             },
         )
 
+    project_config: dict[str, Any] = {}
     for item in scan["files"]:
         config_path = Path(item["path"])
         if config_path.name.lower() != "tradeguard_audit.json":
@@ -576,6 +582,7 @@ def run_quick_audit(
             config = json.loads(config_path.read_text(encoding="utf-8"))
             if not isinstance(config, dict):
                 raise ValueError("The top-level JSON value must be an object")
+            project_config = config
             if "temporal_splits" in config:
                 split_report = validate_temporal_splits(config)
                 add_result(
@@ -590,14 +597,48 @@ def run_quick_audit(
                     status=execution["status"], summary=execution["summary"],
                     details=execution, source_path=config_path,
                 )
+            if "row_level_temporal_audit" in config:
+                row_audit = audit_row_level_temporal_splits(root, config, chunksize=csv_chunksize)
+                add_result(
+                    file=item["relative_path"], check="Actual row-level temporal integrity",
+                    status=row_audit["status"], summary=row_audit["summary"],
+                    details=row_audit, source_path=config_path,
+                )
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             add_result(
-                file=item["relative_path"], check="Execution audit configuration",
-                status="FAIL",
-                summary="TradeGuard audit configuration could not be read as a valid JSON object.",
+                file=item["relative_path"], check="Project audit configuration", status="FAIL",
+                summary="TradeGuard audit configuration or a configured dataset could not be validated.",
                 details={"error_type": type(exc).__name__, "error": str(exc)},
                 source_path=config_path,
             )
+
+    if source_files:
+        pipeline_config = project_config.get("pipeline_audit", {})
+        if not isinstance(pipeline_config, dict):
+            pipeline_config = {}
+        target_column = pipeline_config.get("target_column")
+        feature_columns = pipeline_config.get("feature_columns")
+        if feature_columns is not None and not isinstance(feature_columns, list):
+            feature_columns = None
+        pipeline = analyze_pipeline_project(
+            root,
+            target_column=target_column if isinstance(target_column, str) else None,
+            feature_columns=feature_columns,
+        )
+        add_result(
+            file="Python and Jupyter source files",
+            check="AST data-flow and preprocessing analysis",
+            status=pipeline["status"],
+            summary=pipeline["summary"],
+            details=pipeline,
+            extra_evidence={
+                "source_files": [
+                    _file_evidence(Path(entry["path"]), root, entry)
+                    for entry in source_files[:500]
+                ],
+                "source_file_count": len(source_files),
+            },
+        )
 
     for entry in scan["files"]:
         source = Path(entry["path"])

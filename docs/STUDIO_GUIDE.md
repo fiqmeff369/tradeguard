@@ -51,9 +51,73 @@ Every discovered `.onnx` file is loaded and checked using the ONNX structural ch
 
 When input types and dimensions are supported and fully static, TradeGuard also attempts a bounded synthetic zero-input ONNX Runtime smoke test and checks numeric outputs for NaN/Infinity. Dynamic or unsupported input shapes are marked NOT RUN. This synthetic test does not prove representative-input stability or PyTorch/ONNX/MT5 output parity, correct feature order, preprocessing or trading performance.
 
-### Python pipeline leakage heuristics
+### Python AST and Jupyter pipeline analysis
 
-When Python source files are present, TradeGuard scans for selected patterns such as negative shifts, backfills, centered rolling windows, `fit_transform`, random train/test splits and future indexing. Matches are WARNING-level review items with file and line references; some may be intentional label construction. No matches are marked NOT RUN rather than PASS because static pattern scanning cannot prove that a pipeline is leakage-free. If `tradeguard_audit.json` declares temporal split boundaries, TradeGuard also checks train → validation → test chronology and the configured purge gap. This validates declared metadata only; it does not inspect which rows the training code actually assigned or prove scaler fit boundaries.
+When Python source or Jupyter notebooks are present, TradeGuard parses them with Python's AST. Notebook code cells are analyzed in notebook order, with file, line and cell references. The analyzer does not import, execute, or evaluate project code or notebook cells.
+
+The static checks include:
+- scaler/transformer fit calls that appear before a split call in the same lexical scope;
+- scaler fit calls whose input is not identified as a training-only variable;
+- recognizable outputs from `train_test_split` and propagation of training-subset provenance through direct assignments and selected feature transformations;
+- random or non-temporal splitters, including the default shuffle behavior of `train_test_split`;
+- selected feature engineering operations such as shift, rolling, diff, pct_change, resample, merge/join, backfill/fillna, interpolation and expanding windows;
+- explicit target-versus-feature contract checks when `pipeline_audit.target_column` and `pipeline_audit.feature_columns` are provided;
+- a bounded direct source-to-output dependency graph for assignments, with call names and lexical scope.
+
+Example:
+
+```json
+{
+  "pipeline_audit": {
+    "target_column": "future_return",
+    "feature_columns": ["open", "high", "low", "close", "volume"]
+  }
+}
+```
+
+Potentially unsafe code patterns are **WARNING** findings with file/line/cell evidence. A source scan that finishes without configured findings remains **NOT RUN** at the project-safety level: static analysis cannot prove how dynamic code behaves or which values reach the model at runtime. The analyzer reports direct AST assignment edges (bounded to 20,000 per file), not runtime tensor lineage. It does not resolve arbitrary function calls, dynamic imports, or aliases through complex control flow. A syntactically invalid notebook cell is reported and skipped, while later code cells remain eligible for inspection. A negative shift can be intentional label construction; inspect its data-flow use before deciding.
+
+### Actual row-level train/validation/test audit
+
+For a CSV containing the actual partition assignment for every sample, configure `row_level_temporal_audit` in the project-root `tradeguard_audit.json`:
+
+```json
+{
+  "row_level_temporal_audit": {
+    "dataset_csv": "data/training_rows.csv",
+    "timestamp_column": "decision_time",
+    "split_column": "split",
+    "split_values": {
+      "train": "train",
+      "validation": "val",
+      "test": "test"
+    },
+    "row_id_column": "sample_id",
+    "label_end_time_column": "label_end_time",
+    "label_horizon_minutes_column": "label_horizon_minutes",
+    "purge_minutes": 90,
+    "embargo_minutes": 30,
+    "embargo_after_splits": ["validation"]
+  }
+}
+```
+
+The order of keys in `split_values` is the chronological partition order. The CSV is read in chunks. Exact duplicate row-ID and timestamp-overlap indexes are stored temporarily on disk and deleted after the run.
+
+Checks include:
+- actual row counts in each partition, missing/unknown partition labels and invalid timestamps;
+- chronological partition ranges and timestamp values shared by multiple partitions;
+- repeated sample IDs within or across partitions;
+- label-end timestamps earlier than decision time;
+- per-row or fixed label horizon validation, including comparison against actual label-end timestamps when both are supplied;
+- label windows that reach or cross the first decision timestamp in the next partition;
+- purge gap and configured embargo gap.
+
+You may provide either a fixed `label_horizon_minutes` or a `label_horizon_minutes_column`. If both a label-end timestamp and a horizon are configured, TradeGuard checks that their durations agree within `label_horizon_tolerance_seconds` (default 1 second).
+
+Purge is measured from the previous partition's latest label end when available; otherwise it uses that partition's latest decision timestamp. Embargo is measured from the previous partition's latest decision timestamp and applies only to split names listed in `embargo_after_splits`. These are explicit, auditable definitions; they are not an implementation of every purged/embargoed cross-validation algorithm.
+
+The configured CSV and split column must be the ones the training run actually consumed. Without a row ID, label-end/horizon metadata, or gap configuration, the corresponding checks remain **NOT RUN**. Even a successful row-level CSV audit cannot prove that a training script used exactly that file, that a scaler was fitted only on those rows, or that feature engineering was causal at runtime.
 
 ### Explicit execution scenarios
 
@@ -109,7 +173,8 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 - CSV quantiles on large datasets are estimates from a bounded deterministic sample; counts, extrema, means and duplicate timestamp counts use all rows.
 - Audit evidence records relative source path, size and modification time, but does not compute cryptographic SHA-256 checksums by default.
 - Project discovery is capped at 20,000 supported files per audit; reaching the cap is reported as NOT RUN for the unscanned remainder.
-- Leakage scanning is heuristic and does not prove label, scaling or feature-generation safety. Temporal split validation checks declared boundaries and purge gaps only, not the actual row assignment in training code.
+- AST and notebook scanning is static and does not execute user code or prove runtime data flow. Clean scans are NOT RUN at the project-safety level.
+- Row-level temporal audit validates the configured CSV and split column, not the exact rows actually consumed by model training. Scaler input provenance and dynamic preprocessing still require review.
 - ONNX synthetic smoke tests are not representative input tests or PyTorch/ONNX/MT5 parity checks.
 - Execution scenarios use supplied assumptions and are not tick-level broker execution replay.
 - PyTorch-to-ONNX-to-MT5 parity still needs identical reference tensors and outputs from each runtime.

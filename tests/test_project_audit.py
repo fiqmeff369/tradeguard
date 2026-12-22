@@ -200,7 +200,7 @@ def test_quick_audit_records_run_metadata_evidence_and_progress(tmp_path: Path):
         quantile_sample_size=2,
     )
 
-    assert result["audit_version"] == "0.4.1"
+    assert result["audit_version"] == "0.5.0"
     assert result["run_id"]
     assert result["completed_at"]
     assert result["duration_seconds"] >= 0
@@ -249,3 +249,64 @@ def test_quick_audit_rejects_invalid_runtime_limits(tmp_path: Path):
 
     with pytest.raises(ValueError, match="csv_chunksize"):
         run_quick_audit(tmp_path, csv_chunksize=0)
+
+
+def test_quick_audit_integrates_ast_notebook_and_actual_row_level_audit(tmp_path: Path):
+    import json
+
+    pd.DataFrame({
+        "sample_id": ["tr-1", "tr-2", "va-1", "va-2", "te-1", "te-2"],
+        "decision_time": [
+            "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z",
+            "2026-01-01T00:04:00Z", "2026-01-01T00:05:00Z",
+            "2026-01-01T00:08:00Z", "2026-01-01T00:09:00Z",
+        ],
+        "split": ["train", "train", "val", "val", "test", "test"],
+        "label_end": [
+            "2026-01-01T00:00:30Z", "2026-01-01T00:01:30Z",
+            "2026-01-01T00:04:30Z", "2026-01-01T00:05:30Z",
+            "2026-01-01T00:08:30Z", "2026-01-01T00:09:30Z",
+        ],
+        "horizon_m": [0.5] * 6,
+    }).to_csv(tmp_path / "rows.csv", index=False)
+    (tmp_path / "pipeline.py").write_text(
+        "from sklearn.preprocessing import StandardScaler\\n"
+        "scaler = StandardScaler()\\n"
+        "scaled = scaler.fit_transform(X)\\n"
+        "X_train, X_test = train_test_split(scaled)\\n",
+        encoding="utf-8",
+    )
+    notebook = {
+        "cells": [
+            {"cell_type": "code", "source": ["features = frame['close'].shift(-1)\\n"]}
+        ]
+    }
+    (tmp_path / "pipeline.ipynb").write_text(json.dumps(notebook), encoding="utf-8")
+    config = {
+        "pipeline_audit": {
+            "target_column": "target",
+            "feature_columns": ["open", "close"],
+        },
+        "row_level_temporal_audit": {
+            "dataset_csv": "rows.csv",
+            "timestamp_column": "decision_time",
+            "split_column": "split",
+            "split_values": {"train": "train", "validation": "val", "test": "test"},
+            "row_id_column": "sample_id",
+            "label_end_time_column": "label_end",
+            "label_horizon_minutes_column": "horizon_m",
+            "purge_minutes": 1,
+            "embargo_minutes": 2,
+            "embargo_after_splits": ["train", "validation"],
+        },
+    }
+    (tmp_path / "tradeguard_audit.json").write_text(json.dumps(config), encoding="utf-8")
+
+    result = run_quick_audit(tmp_path, csv_chunksize=2)
+    ast_report = next(item for item in result["results"] if item["check"] == "AST data-flow and preprocessing analysis")
+    row_report = next(item for item in result["results"] if item["check"] == "Actual row-level temporal integrity")
+
+    assert ast_report["status"] == "WARNING"
+    assert ast_report["details"]["notebooks_scanned"] == 1
+    assert row_report["status"] == "PASS"
+    assert row_report["details"]["rows"] == 6
