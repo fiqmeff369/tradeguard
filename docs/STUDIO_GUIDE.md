@@ -242,7 +242,7 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 - CSV quantiles on large datasets are estimates from a bounded deterministic sample; counts, extrema, means and duplicate timestamp counts use all rows.
 - General file inventory evidence records relative source path, size and modification time without hashing every discovered file. The optional dataset-manifest workflow explicitly computes SHA-256 for the selected training CSV and confirms the row-level audit and manifest refer to the same stable bytes.
 - Project discovery is capped at 20,000 supported files per audit; reaching the cap is reported as NOT RUN for the unscanned remainder.
-- AST and notebook scanning is static and does not execute user code or prove runtime data flow. Clean scans are NOT RUN at the project-safety level.
+- AST, notebook and interprocedural scanning is static and does not execute user code or prove runtime tensor data flow. Clean scans are NOT RUN at the project-safety level.
 - Row-level temporal audit validates the configured CSV and split column, not the exact rows actually consumed by model training. Scaler input provenance and dynamic preprocessing still require review.
 - ONNX synthetic smoke tests are not representative input tests or PyTorch/ONNX/MT5 parity checks.
 - Execution scenarios use supplied assumptions and are not tick-level broker execution replay.
