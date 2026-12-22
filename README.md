@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.3.0 — alpha project-audit workflow. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
+0.4.0 — alpha project-audit workflow. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
 
 ## Install
 
@@ -43,7 +43,7 @@ After the Windows desktop build completes, the installer is available as the `Tr
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
-The native desktop app opens with **Quick Audit**: choose one project folder and run the supported checks across detected CSV and ONNX files. It also includes saved audit reports and a capabilities page. Manual execution modeling remains a separate advanced feature, not an automatic result of project import. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
+The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across detected market data, Python source, ONNX models and an optional execution configuration. It profiles OHLCV/spread distributions, checks explicit MTF availability timestamps, scans Python source for leakage heuristics, inspects ONNX structure and attempts a bounded synthetic runtime smoke test, and runs execution scenarios only when explicit assumptions are provided. It also includes saved audit reports and a capabilities page. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
 
 ### Developer options
 
@@ -148,7 +148,7 @@ tradeguard simulate --side long \\
   --commission-per-lot-per-side 3.5
 ```
 
-The simulator buys at ask and sells at bid, then applies adverse slippage. Commission is charged once per side. `--swap` is a signed cash amount for the whole round trip (positive adds to PnL; negative reduces it).
+The simulator buys at ask and sells at bid, then applies adverse slippage. Commission is charged once per side. `--swap` is a signed cash amount for the whole round trip (positive adds to PnL; negative reduces it). For project audits, optional scenarios can be supplied in a `tradeguard_audit.json` file in the project root; see [the Studio guide](docs/STUDIO_GUIDE.md) for the schema.
 
 Python API:
 
@@ -177,7 +177,10 @@ python -m pytest
 
 ## Design boundaries and important cautions
 
-- A clean OHLCV report does not prove the dataset is free from every form of leakage. Labels, rolling indicators, normalization, split boundaries, and feature engineering also need review.
+- Dataset profiling is descriptive; it does not prove feed completeness. Gap metrics need market-session context.
+- Python leakage scanning uses heuristics. No matches do not prove the dataset is free from future leakage. Labels, rolling indicators, normalization, split boundaries, and feature engineering still need review.
+- An ONNX synthetic zero-input smoke test is not a representative-input test and does not establish PyTorch/ONNX/MT5 parity.
+- Execution scenarios are simplified estimates from explicit assumptions, not broker fill guarantees or tick-level replay.
 - For MTF checks, timestamps must mean **availability time**. Using a candle's opening timestamp when its values are only known at candle close can create false confidence.
 - Matching ONNX outputs does not prove MT5 uses the same raw data, preprocessing, feature order, or candle shift. Capture and compare the exact tensors passed into inference in each environment.
 - The execution model is a simplified calculator. Broker symbol specifications, tick size/value, contract size, account currency, commissions, swap schedules, stop execution, and liquidity differ.
