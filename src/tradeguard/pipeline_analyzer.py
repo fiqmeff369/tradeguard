@@ -678,12 +678,12 @@ def analyze_pipeline_project(
         max_file_bytes=min(max_file_bytes, 2_000_000),
     )
     safe_fit_sites = {
-        (item["file"], int(item["line"]))
+        (str(item["file"]).replace("\\", "/"), int(item["line"]))
         for item in interprocedural.get("safe_fit_sites", [])
     }
     if safe_fit_sites:
         for document in documents:
-            document_path = document.get("path")
+            document_path = str(document.get("path", "")).replace("\\", "/")
             document["findings"] = [
                 finding for finding in document.get("findings", [])
                 if not (
@@ -695,7 +695,7 @@ def analyze_pipeline_project(
             finding for finding in all_findings
             if not (
                 finding.get("rule") == "scaler_fit_scope_unverified"
-                and (finding.get("file"), int(finding.get("line", -1))) in safe_fit_sites
+                and (str(finding.get("file", "")).replace("\\", "/"), int(finding.get("line", -1))) in safe_fit_sites
             )
         ]
     all_findings.extend(interprocedural.get("findings", []))
