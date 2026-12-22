@@ -150,7 +150,40 @@ def test_split_records_overlap_between_partitions(tmp_path):
         run.record_split(dataset_id, "train", ["a", "b"])
         validation = run.record_split(dataset_id, "validation", ["b", "c"])
     assert validation["status"] == "WARNING"
-    assert validation["overlap_with_other_splits"] == ["b"]
+    assert validation["overlap_count_with_other_splits"] == 1
+
+
+def test_split_frames_extract_actual_sample_ids_without_leaking_them(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("training.csv")
+        splits = run.record_splits_from_frames(
+            dataset_id,
+            {"train": {"sample_id": ["a", "b"]}, "validation": {"sample_id": ["c"]}},
+            row_id_column="sample_id",
+        )
+        assert splits["train"]["row_count"] == 2
+        assert splits["validation"]["row_count"] == 1
+
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    serialized = json.dumps(payload)
+    assert '"a"' not in serialized
+    assert '"b"' not in serialized
+    assert '"c"' not in serialized
+
+
+def test_manifest_redacts_secret_like_config_keys(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(
+        tmp_path,
+        config={"learning_rate": 0.01, "api_key": "do-not-store", "nested": {"password": "hidden"}},
+    ):
+        pass
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    assert payload["run"]["config"]["api_key"] == "[REDACTED]"
+    assert payload["run"]["config"]["nested"]["password"] == "[REDACTED]"
+    assert "do-not-store" not in json.dumps(payload)
+    assert "hidden" not in json.dumps(payload)
 
 
 def test_preprocessing_fit_fails_when_ids_are_outside_training_split(tmp_path):
