@@ -143,3 +143,40 @@ def test_quick_audit_validates_declared_temporal_splits(tmp_path: Path):
     result = run_quick_audit(tmp_path)
     split = next(item for item in result["results"] if item["check"] == "Temporal train/validation/test split")
     assert split["status"] == "PASS"
+
+
+def test_onnx_smoke_skips_dynamic_input_shapes(tmp_path: Path):
+    from tradeguard.project_audit import _onnx_runtime_smoke
+
+    report = _onnx_runtime_smoke(tmp_path / "model.onnx", {
+        "inputs": [{"name": "features", "dtype": "FLOAT", "shape": [1, "sequence", 44]}]
+    })
+    assert report["status"] == "NOT RUN"
+
+
+def test_onnx_smoke_checks_finite_runtime_outputs(tmp_path: Path, monkeypatch):
+    import numpy as np
+    import tradeguard.project_audit as audit_module
+
+    monkeypatch.setattr(
+        audit_module, "run_onnx",
+        lambda path, feed: {"scores": np.array([[0.2, 0.8]], dtype=np.float32)},
+    )
+    report = audit_module._onnx_runtime_smoke(tmp_path / "model.onnx", {
+        "inputs": [{"name": "features", "dtype": "FLOAT", "shape": [1, 2]}]
+    })
+    assert report["status"] == "PASS"
+
+
+def test_onnx_smoke_fails_on_non_finite_output(tmp_path: Path, monkeypatch):
+    import numpy as np
+    import tradeguard.project_audit as audit_module
+
+    monkeypatch.setattr(
+        audit_module, "run_onnx",
+        lambda path, feed: {"scores": np.array([[float("nan")]], dtype=np.float32)},
+    )
+    report = audit_module._onnx_runtime_smoke(tmp_path / "model.onnx", {
+        "inputs": [{"name": "features", "dtype": "FLOAT", "shape": [1, 1]}]
+    })
+    assert report["status"] == "FAIL"
