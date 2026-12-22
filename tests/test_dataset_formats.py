@@ -216,6 +216,17 @@ def test_custom_dataset_format_adapter_can_be_registered(tmp_path):
         assert run.datasets[dataset_id]["format"] == "tradeguard-test-format"
         assert run.datasets[dataset_id]["format_adapter_status"] == "INSPECTED"
 
+    discovered = scan_project(tmp_path)
+    item = next(entry for entry in discovered["files"] if entry["relative_path"] == "rows.tgdata")
+    assert item["kind"] == "tradeguard-test-format dataset"
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "rows.tgdata"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "PASS"
+
 
 def test_quick_audit_discovers_and_inspects_jsonl_dataset(tmp_path):
     (tmp_path / "rows.jsonl").write_text(
