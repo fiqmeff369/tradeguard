@@ -38,8 +38,9 @@ def _find_spread_column(columns: Iterable[str]) -> str | None:
 class _NumericAccumulator:
     """Exact count/min/max/mean plus a bounded deterministic sample for quantiles."""
 
-    def __init__(self, sample_size: int, seed: int) -> None:
+    def __init__(self, sample_size: int, seed: int, chunk_size: int) -> None:
         self.sample_size = sample_size
+        self.chunk_size = chunk_size
         self.rng = np.random.default_rng(seed)
         self.count = 0
         self.total = 0.0
@@ -53,12 +54,15 @@ class _NumericAccumulator:
     def add(self, values: pd.Series | np.ndarray) -> None:
         converted = pd.to_numeric(values, errors="coerce")
         if isinstance(converted, pd.Series):
-            self.missing_count += int(converted.isna().sum())
-            valid = converted.dropna().to_numpy(dtype=np.float64, copy=False)
+            raw = converted.to_numpy(dtype=np.float64, copy=False)
+            finite = np.isfinite(raw)
+            self.missing_count += int((~finite).sum())
+            valid = raw[finite]
         else:
             raw = np.asarray(converted, dtype=np.float64)
-            self.missing_count += int((~np.isfinite(raw)).sum())
-            valid = raw[np.isfinite(raw)]
+            finite = np.isfinite(raw)
+            self.missing_count += int((~finite).sum())
+            valid = raw[finite]
         if not len(valid):
             return
         self.count += int(len(valid))
@@ -71,7 +75,9 @@ class _NumericAccumulator:
         self.minimum = chunk_min if self.minimum is None else min(self.minimum, chunk_min)
         self.maximum = chunk_max if self.maximum is None else max(self.maximum, chunk_max)
 
-        take = min(len(array), self.sample_size)
+        per_chunk_limit = min(self.sample_size, self.chunk_size)
+        proportional_limit = max(1, int(round(per_chunk_limit * len(array) / self.chunk_size)))
+        take = min(len(array), proportional_limit)
         if len(array) > take:
             selected = array[self.rng.choice(len(array), size=take, replace=False)]
         else:
@@ -153,7 +159,7 @@ def audit_ohlcv_csv(
     if volume_col:
         numeric_names.append(volume_col)
     accumulators = {
-        name: _NumericAccumulator(sample_size, seed=100 + index)
+        name: _NumericAccumulator(sample_size, seed=100 + index, chunk_size=chunksize)
         for index, name in enumerate(numeric_names + ([actual_spread] if actual_spread else []))
     }
 
@@ -210,7 +216,13 @@ def audit_ohlcv_csv(
                     )
 
                 numeric = chunk[numeric_names].apply(pd.to_numeric, errors="coerce")
-                invalid_numeric_rows += int(numeric.isna().any(axis=1).sum())
+                finite_mask = pd.DataFrame(
+                    np.isfinite(numeric.to_numpy(dtype=np.float64)),
+                    columns=numeric.columns,
+                    index=numeric.index,
+                )
+                invalid_numeric_rows += int((~finite_mask).any(axis=1).sum())
+                numeric = numeric.where(finite_mask)
                 valid_numeric = numeric.dropna()
                 if len(valid_numeric):
                     invalid = (
@@ -260,6 +272,8 @@ def audit_ohlcv_csv(
 
     errors: list[str] = []
     warnings: list[str] = []
+    if row_count == 0:
+        errors.append("CSV contains no data rows")
     if invalid_timestamp_rows:
         errors.append(f"Found {invalid_timestamp_rows} invalid or missing timestamps")
     if duplicate_rows:
@@ -409,6 +423,8 @@ def audit_mtf_csv(
             total_violations += count
 
     errors: list[str] = []
+    if rows == 0:
+        errors.append("CSV contains no data rows")
     if invalid_decisions:
         errors.append(f"Found {invalid_decisions} invalid decision timestamps")
     for column in source_columns:
