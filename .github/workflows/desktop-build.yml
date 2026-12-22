@@ -58,7 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TradeGuard-Studio-Windows-Installer
-          path: dist/installer/TradeGuard-Setup-0.5.0.exe
+          path: dist/installer/TradeGuard-Setup-0.6.0.exe
           if-no-files-found: error
           retention-days: 30
 
