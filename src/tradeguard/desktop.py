@@ -254,7 +254,7 @@ class TradeGuardDesktop(ctk.CTk):
 
         run_card = self._card(
             page, "03  Run the quick audit",
-            "One click profiles OHLCV and spread data, checks MTF availability, scans Python source for leakage heuristics, inspects and smoke-tests ONNX, and runs explicitly configured execution scenarios. Unsupported checks remain NOT RUN."
+            "One click profiles OHLCV and spread data, checks MTF availability, scans Python/Jupyter source including selected cross-module helper flows, binds row-level checks to an exported training dataset manifest when configured, inspects ONNX, and runs configured execution scenarios. Unsupported checks remain NOT RUN."
         )
         self.run_button = self._button(run_card, "Run Quick Audit", self._start_audit, 190)
         self.run_button.pack(anchor="w", padx=16, pady=(0, 14))
