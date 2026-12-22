@@ -219,6 +219,7 @@ def export_dataset_manifest(
             "timestamp_column": timestamp_column,
             "split_column": split_column,
             "split_values": splits,
+            "split_order": list(splits),
             "split_row_counts": identity["split_row_counts"],
             "row_id_column": row_id_column,
             "row_id_digests": identity["row_id_digests"],
@@ -432,7 +433,10 @@ def audit_dataset_manifest(
 
     audit_digests = row_audit.get("row_id_digests_by_split")
     manifest_digests = dataset.get("row_id_digests")
-    digest_algorithm_ok = dataset.get("row_id_digest_algorithm") == ROW_ID_DIGEST_ALGORITHM
+    digest_algorithm_ok = (
+        dataset.get("row_id_digest_algorithm") == ROW_ID_DIGEST_ALGORITHM
+        and row_audit.get("row_id_digest_algorithm") == ROW_ID_DIGEST_ALGORITHM
+    )
     if isinstance(audit_digests, dict) and isinstance(manifest_digests, dict) and digest_algorithm_ok:
         checks["row_identity_digests"] = "PASS" if manifest_digests == audit_digests else "FAIL"
     else:
