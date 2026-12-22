@@ -385,7 +385,10 @@ def train_huggingface(
         operation="Trainer.train",
         model=model,
         dataset_id=dataset_id,
-        input_data=train_dataset or getattr(trainer, "train_dataset", None),
+        input_data=(
+            train_dataset if train_dataset is not None
+            else getattr(trainer, "train_dataset", None)
+        ),
         row_ids=train_row_ids,
         split_name=split_name,
         parameters=parameters,
