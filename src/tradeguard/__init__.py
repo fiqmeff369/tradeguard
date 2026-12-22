@@ -4,12 +4,20 @@ from tradeguard.data import DataValidationReport, validate_mtf_alignment, valida
 from tradeguard.execution import ExecutionConfig, Quote, RoundTripResult, simulate_round_trip
 from tradeguard.onnx_tools import ComparisonReport, compare_outputs, inspect_onnx, run_onnx
 from tradeguard.training import TrainingProvenanceError, TrainingRun, audit_training_manifest
+from tradeguard.dataset_formats import (
+    DatasetFileInfo,
+    DatasetFormatError,
+    available_dataset_formats,
+    register_dataset_format_adapter,
+)
 
 __all__ = [
     "ComparisonReport", "DataValidationReport", "ExecutionConfig", "Quote",
     "RoundTripResult", "TrainingProvenanceError", "TrainingRun",
+    "DatasetFileInfo", "DatasetFormatError",
     "compare_outputs", "inspect_onnx", "run_onnx", "simulate_round_trip",
-    "audit_training_manifest", "validate_mtf_alignment", "validate_ohlcv",
+    "audit_training_manifest", "available_dataset_formats",
+    "register_dataset_format_adapter", "validate_mtf_alignment", "validate_ohlcv",
 ]
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
