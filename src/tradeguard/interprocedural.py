@@ -240,6 +240,7 @@ class _BlockFlow:
                     self.fit_sites.extend(summary.get("fit_sites", []))
                     if self.top_level:
                         self.call_events.append({
+                            "file": self.path,
                             "target": target,
                             "line": int(getattr(call, "lineno", 1)),
                             "arguments": [_dotted(arg) for arg in call.args],
@@ -499,11 +500,7 @@ def analyze_interprocedural_project(
                 safe_fit_sites.add((site["file"], int(site["line"])))
             continue
         findings.append({
-            "file": next(
-                (details["path"] for details in modules.values()
-                 if details["path"] and details["path"] == details["path"]),
-                "project",
-            ),
+            "file": event.get("file", "project"),
             "rule": "interprocedural_scaler_fit_unverified",
             "severity": "WARNING",
             "message": (
