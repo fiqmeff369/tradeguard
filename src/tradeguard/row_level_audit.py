@@ -152,9 +152,8 @@ def audit_row_level_temporal_splits(
                 mapped = split_series.astype("string").map(lookup)
                 missing_mask = split_series.isna()
                 missing_split_rows += int(missing_mask.sum())
-                for raw_label, count in mapped[mapped.isna() & ~missing_mask].index.to_series().map(
-                    split_series.astype("string")
-                ).value_counts().items():
+                unknown_counts = split_series.astype("string")[mapped.isna() & ~missing_mask].value_counts()
+                for raw_label, count in unknown_counts.items():
                     unknown_labels[str(raw_label)] = unknown_labels.get(str(raw_label), 0) + int(count)
 
                 if row_id_col:
@@ -294,8 +293,12 @@ def audit_row_level_temporal_splits(
         }
         if gap_ns <= 0:
             chronology_errors.append(f"{previous}/{following} timestamp ranges overlap or are not chronological.")
-        if purge_on and gap_minutes < purge:
-            purge_errors.append(f"{previous}/{following} timestamp gap {gap_minutes:.6f}m is shorter than purge {purge:.6f}m.")
+        purge_reference_ns = prev["max_label_end_ns"] or prev["max_timestamp_ns"]
+        purge_gap_ns = int(next_["min_timestamp_ns"] - purge_reference_ns)
+        record["purge_reference"] = "max_label_end" if prev["max_label_end_ns"] is not None else "max_decision_timestamp"
+        record["purge_gap_minutes"] = purge_gap_ns / 60_000_000_000
+        if purge_on and purge_gap_ns < int(purge * 60_000_000_000):
+            purge_errors.append(f"{previous}/{following} purge gap {purge_gap_ns / 60_000_000_000:.6f}m is shorter than configured purge ({purge:.6f}m).")
         if embargo_on and previous in embargo_after and gap_minutes < embargo:
             embargo_errors.append(f"{previous}/{following} timestamp gap {gap_minutes:.6f}m is shorter than embargo {embargo:.6f}m.")
         if prev["max_label_end_ns"] is not None:
@@ -303,8 +306,6 @@ def audit_row_level_temporal_splits(
             record["label_end_gap_minutes"] = label_gap_ns / 60_000_000_000
             if label_gap_ns <= 0:
                 label_errors.append(f"Labels from '{previous}' reach or cross the first decision timestamp in '{following}'.")
-            if purge_on and label_gap_ns < int(purge * 60_000_000_000):
-                purge_errors.append(f"{previous}/{following} label-end gap is shorter than configured purge ({purge:.6f}m).")
         adjacent.append(record)
 
     checks["chronological_row_ranges"] = "FAIL" if chronology_errors else (
