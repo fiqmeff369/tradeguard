@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -78,7 +79,7 @@ def profile_ohlcv(
         metrics["gap_steps"] = int((deltas > interval).sum())
         metrics["irregular_steps"] = int((deltas != interval).sum())
         metrics["estimated_missing_intervals"] = int(
-            sum(max(int((delta / interval).__ceil__()) - 1, 0) for delta in deltas if delta > interval)
+            sum(max(math.ceil(delta / interval) - 1, 0) for delta in deltas if delta > interval)
         )
         metrics["largest_gap_seconds"] = float(deltas.max().total_seconds())
 
