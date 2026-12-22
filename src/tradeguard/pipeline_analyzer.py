@@ -157,7 +157,7 @@ class _PipelineVisitor(ast.NodeVisitor):
     def _location(self, line: int) -> dict[str, Any]:
         mapped = self.line_map[line - 1] if 0 < line <= len(self.line_map) else {}
         location: dict[str, Any] = {"line": line, "scope": self.scope}
-        if mapped.get("cell", 0):
+        if "cell" in mapped:
             location["cell"] = mapped["cell"]
             location["cell_line"] = mapped.get("source_line")
         elif mapped.get("source_line"):
