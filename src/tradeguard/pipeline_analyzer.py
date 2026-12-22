@@ -30,6 +30,11 @@ SPLIT_FUNCTIONS = {
     "predefinedsplit", "purgedkfold", "combinatorialpurgedkfold",
 }
 FUTURE_METHODS = {"bfill", "backfill"}
+FEATURE_TRANSFORM_METHODS = {
+    "shift", "rolling", "diff", "pct_change", "resample", "merge", "join",
+    "bfill", "backfill", "ffill", "fillna", "interpolate", "ewm",
+    "expanding", "drop", "select", "to_numpy", "astype",
+}
 MAX_SOURCE_BYTES = 2_000_000
 MAX_SOURCE_FILES = 2_000
 
@@ -245,6 +250,47 @@ class _PipelineVisitor(ast.NodeVisitor):
                 "variables": target_names,
                 **self._location(int(getattr(node, "lineno", 1))),
             })
+        if isinstance(node.value, ast.AST):
+            transform_calls = [
+                _dotted(child.func)
+                for child in ast.walk(node.value)
+                if isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and child.func.attr.lower() in FEATURE_TRANSFORM_METHODS
+            ]
+            if transform_calls:
+                source_names = sorted({
+                    child.id for child in ast.walk(node.value)
+                    if isinstance(child, ast.Name) and child.id not in target_names
+                })
+                self.events.append({
+                    "kind": "feature_transform",
+                    "outputs": target_names,
+                    "operations": transform_calls,
+                    "source_variables": source_names,
+                    "expression": _dotted(node.value)[:320],
+                    **self._location(int(getattr(node, "lineno", 1))),
+                })
+        if self.target_column:
+            feature_target_names = {
+                name.lower() for name in target_names
+                if any(token in name.lower() for token in ("feature", "predictor", "input", "column", "x_"))
+            }
+            if feature_target_names:
+                for child in ast.walk(node.value):
+                    if isinstance(child, (ast.List, ast.Tuple, ast.Set)):
+                        selected = [
+                            str(item.value) for item in child.elts
+                            if isinstance(item, ast.Constant) and isinstance(item.value, str)
+                        ]
+                        if self.target_column.lower() in {value.lower() for value in selected}:
+                            self._finding(
+                                "target_column_in_feature_selection",
+                                "A configured target column appears in a literal feature selection.",
+                                child,
+                                _dotted(child),
+                                target_column=self.target_column,
+                            )
         self.generic_visit(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
@@ -400,24 +446,7 @@ def _analyze_document(
             "related_split_lines": [event["line"] for event in same_scope_splits],
         })
 
-    if target_column:
-        target_norm = target_column.strip().lower()
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-                values = [
-                    str(item.value).lower()
-                    for item in node.elts
-                    if isinstance(item, ast.Constant) and isinstance(item.value, str)
-                ]
-                if target_norm in values:
-                    findings.append({
-                        "rule": "target_column_in_literal_feature_list",
-                        "severity": "WARNING",
-                        "message": "A literal feature/list selection contains the configured target column name. Verify that target data is not passed as a model input.",
-                        "evidence": _dotted(node),
-                        **visitor._location(int(getattr(node, "lineno", 1))),
-                        "target_column": target_column,
-                    })
+
 
     findings.sort(key=lambda item: (item.get("line", 0), item["rule"]))
     return {
@@ -427,6 +456,9 @@ def _analyze_document(
         "parse_error": None,
         "findings": findings,
         "events": sorted(visitor.events, key=lambda item: item.get("line", 0)),
+        "data_flow": [
+            event for event in visitor.events if event.get("kind") == "feature_transform"
+        ],
         "summary": {
             "split_calls": len(visitor.split_events),
             "transformer_fit_calls": len(visitor.fit_events),
