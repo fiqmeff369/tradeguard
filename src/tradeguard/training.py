@@ -132,7 +132,15 @@ def _csv_split_identity_digests(
     split_values: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Recompute split row identities from the registered CSV using disk-backed counts."""
+    if not isinstance(split_values, Mapping) or not split_values:
+        raise ValueError("A non-empty split_values mapping is required")
+    if not isinstance(split_column, str) or not split_column.strip():
+        raise ValueError("A non-empty split column is required")
+    if not isinstance(row_id_column, str) or not row_id_column.strip():
+        raise ValueError("A non-empty row-ID column is required")
     normalized = {str(name): str(value) for name, value in split_values.items()}
+    if any(not name.strip() for name in normalized) or len(set(normalized.values())) != len(normalized):
+        raise ValueError("Split names and source labels must be non-empty and unique")
     lookup = {value: name for name, value in normalized.items()}
     counts = {name: 0 for name in normalized}
     missing_ids = 0
@@ -273,11 +281,16 @@ def _consume_row_ids(row_ids: Iterable[Any], add_batch: Any) -> tuple[int, int]:
     total = 0
     batch: list[tuple[str]] = []
     for value in row_ids:
-        if value is None:
-            raise ValueError("Row identities cannot contain null values")
-        if isinstance(value, float) and value != value:
-            raise ValueError("Row identities cannot contain NaN values")
-        batch.append((str(value),))
+        if (
+            value is None
+            or type(value).__name__ in {"NAType", "NaTType"}
+            or (isinstance(value, float) and value != value)
+        ):
+            raise ValueError("Row identities cannot contain null or NaN values")
+        normalized = str(value)
+        if not normalized.strip():
+            raise ValueError("Row identities cannot be empty strings")
+        batch.append((normalized,))
         total += 1
         if len(batch) >= 5000:
             add_batch(batch)
@@ -724,7 +737,6 @@ class TrainingRun:
                 normalized = {str(name): value for name, value in split_values.items()}
             if len({str(value) for value in normalized.values()}) != len(normalized):
                 raise ValueError("split_values must use a unique source label per split")
-            ids_column = frame[row_id_column]
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
                 "Loaded frame must expose both the split and row-identity columns"
