@@ -145,7 +145,7 @@ class _PipelineVisitor(ast.NodeVisitor):
         self.import_aliases: dict[str, str] = {}
         self.scaler_variables: set[str] = set()
         self.splitter_variables: set[str] = set()
-        self.training_variables: set[str] = set()
+        self.training_variables: dict[str, set[str]] = {}
         self.findings: list[dict[str, Any]] = []
         self.events: list[dict[str, Any]] = []
         self.split_events: list[dict[str, Any]] = []
@@ -243,20 +243,21 @@ class _PipelineVisitor(ast.NodeVisitor):
         call_names = self._call_names(node.value) if isinstance(node.value, ast.AST) else set()
         if self._contains_transformer_factory(node.value):
             self.scaler_variables.update(target_names)
+        scope_training = self.training_variables.setdefault(self.scope, set())
         if any(name in SPLIT_FUNCTIONS for name in call_names):
             self.splitter_variables.update(target_names)
             split_factory = any(
-                name in {"train_test_split"} or name.endswith(".train_test_split")
+                name == "train_test_split" or name.endswith(".train_test_split")
                 for name in call_names
             )
             if split_factory:
-                self.training_variables.update(target_names[::2])
+                scope_training.update(target_names[::2])
         source_names = {
             child.id for child in ast.walk(node.value)
             if isinstance(child, ast.Name)
         } if isinstance(node.value, ast.AST) else set()
-        if source_names & self.training_variables:
-            self.training_variables.update(target_names)
+        if source_names & scope_training:
+            scope_training.update(target_names)
         if self._contains_split_call(node.value):
             self.events.append({
                 "kind": "split_assignment",
@@ -331,10 +332,18 @@ class _PipelineVisitor(ast.NodeVisitor):
             }
             self.split_events.append(event)
             self.events.append(event)
-            if resolved in {"train_test_split", "shufflesplit", "shuffle_split", "kfold", "stratifiedkfold"}:
+            if resolved in {"train_test_split", "shufflesplit", "shuffle_split"}:
                 shuffle_kw = next((kw.value for kw in node.keywords if kw.arg == "shuffle"), None)
                 explicit_no_shuffle = isinstance(shuffle_kw, ast.Constant) and shuffle_kw.value is False
-                if not explicit_no_shuffle:
+                should_warn = not explicit_no_shuffle
+            elif resolved in {
+                "kfold", "stratifiedkfold", "groupkfold", "stratifiedgroupsplit",
+                "groupshufflesplit", "timeseriessplit",
+            }:
+                should_warn = resolved != "timeseriessplit"
+            else:
+                should_warn = False
+            if should_warn:
                     self._finding(
                         "non_temporal_splitter",
                         "This splitter can shuffle rows or does not itself guarantee chronological train/validation/test boundaries.",
@@ -363,7 +372,7 @@ class _PipelineVisitor(ast.NodeVisitor):
                     "is_fit_transform": method == "fit_transform",
                     "training_named_input": (
                     _is_train_name(input_expr.split(".")[0])
-                    or input_expr.split(".")[0] in self.training_variables
+                    or input_expr.split(".")[0] in self.training_variables.get(self.scope, set())
                 ) if input_expr else False,
                 }
                 self.fit_events.append(event)
@@ -490,7 +499,11 @@ def _analyze_document(
             "split_calls": len(visitor.split_events),
             "transformer_fit_calls": len(visitor.fit_events),
             "scaler_variables_detected": sorted(visitor.scaler_variables),
-            "training_variables_traced": sorted(visitor.training_variables),
+            "training_variables_traced": sorted({
+                name
+                for scope_names in visitor.training_variables.values()
+                for name in scope_names
+            }),
         },
     }
 
