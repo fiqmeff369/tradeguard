@@ -1,6 +1,6 @@
 # Generic training provenance and framework integrations
 
-TradeGuard v0.7.0 adds a framework-neutral runtime provenance API. It is intended
+TradeGuard v0.8.0 adds a framework-neutral runtime provenance API. It is intended
 for machine-learning and trading-AI projects regardless of model architecture,
 market, asset class, or framework.
 
@@ -11,7 +11,7 @@ A TrainingRun manifest can connect:
 - a unique run ID, UTC start/end times, success/failure status and training entrypoint;
 - local Git revision, Python/platform information and installed framework versions;
 - user-supplied training configuration, seeds and run metadata;
-- dataset paths, file SHA-256, byte size, format, CSV row count and ordered columns;
+- dataset paths, file SHA-256, byte size, detected format, row count and ordered columns;
 - exact train/validation/test sample-ID digests and cross-split overlaps;
 - preprocessing fit calls and whether their supplied sample IDs are contained in
   the registered training split;
@@ -104,6 +104,51 @@ with TrainingRun(
 Use the row IDs from the real arrays, frames, tensors or dataset subsets passed
 to each operation. Do not create placeholder IDs solely to make a check pass.
 
+
+## Dataset formats and streaming source audits
+
+The default adapters use the Python standard library for CSV and JSON Lines.
+Parquet, Feather and Arrow IPC use the optional PyArrow dependency.
+
+Install Arrow support with:
+
+~~~bash
+pip install tradeguard-toolkit[arrow]
+~~~
+
+Supported suffixes are .csv, .jsonl, .ndjson, .parquet, .pq, .feather,
+.arrow and .ipc. Metadata inspection records row count and columns. Source split
+audits stream selected identity columns in batches and use a temporary SQLite
+index for exact duplicate-aware row-ID digests; they do not need to materialize
+the entire dataset in memory.
+
+A file registered by the actual training pipeline can capture split IDs
+directly:
+
+~~~python
+dataset_id = run.register_dataset(
+    "data/final_rows.parquet",
+    format_options={"batch_size": 16384},
+)
+run.record_partitions_from_source(
+    dataset_id,
+    split_column="split",
+    row_id_column="sample_id",
+    split_values={"train": "train", "validation": "val", "test": "test"},
+)
+~~~
+
+When the loader already created the split tables, use the frame recorder on the
+exact loaded table instead. Quick Audit then recomputes the split digests from
+the registered source file and compares them to the recorded identities.
+
+Custom adapters implement format_name, extensions, inspect(path, options=...)
+and iter_records(path, columns=..., options=...), then register themselves with
+register_dataset_format_adapter(). This lets teams add database, HDF5, Zarr,
+TFRecord or other source formats without changing TrainingRun. A custom
+adapter only receives source-level verification when it is installed and
+registered in the environment performing the audit.
+
 ## Framework adapters
 
 The adapters are deliberately thin. They do not require all frameworks to be
@@ -186,6 +231,26 @@ pip install tradeguard-toolkit[tensorflow],
 pip install tradeguard-toolkit[sklearn], or
 pip install tradeguard-toolkit[xgboost]. The wrappers are lazy and the core
 provenance recorder does not require those framework packages.
+
+
+### Expanded framework adapters
+
+Optional integrations are packaged separately and imported only when called:
+
+- lightning extra enables fit_lightning() for PyTorch Lightning Trainer.fit.
+- lightgbm extra enables train_lightgbm().
+- catboost extra enables fit_catboost().
+- transformers extra enables train_huggingface() for Transformers Trainer.train.
+- run_training_callable() is the generic wrapper for JAX/Flax, custom CUDA
+  kernels and other user-defined training loops.
+- record_tensorflow_dataset() captures tf.data.Dataset cardinality and
+  element specification.
+- record_huggingface_dataset() captures Hugging Face Datasets column schema,
+  row count, fingerprint and optional exact sample IDs.
+
+As with the earlier adapters, these wrappers record only calls routed through
+TradeGuard. They do not patch framework internals or guess the sample IDs
+visited by custom samplers, distributed workers or filtered datasets.
 
 ## Custom pipelines
 
