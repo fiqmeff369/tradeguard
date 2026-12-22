@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradeguard-toolkit"
-version = "0.4.0"
-description = "Open-source validation tools for trading ML data, ONNX deployment, and execution assumptions."
+version = "0.4.1"
+description = "Evidence-based quality and integrity validation for trading AI systems."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
