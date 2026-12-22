@@ -186,6 +186,18 @@ def test_manifest_redacts_secret_like_config_keys(tmp_path):
     assert "hidden" not in json.dumps(payload)
 
 
+def test_split_rejects_null_and_empty_sample_identities(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("training.csv")
+        with pytest.raises(ValueError, match="null or NaN"):
+            run.record_split(dataset_id, "missing", ["a", None])
+        with pytest.raises(ValueError, match="null or NaN"):
+            run.record_split(dataset_id, "nan", ["a", float("nan")])
+        with pytest.raises(ValueError, match="empty strings"):
+            run.record_split(dataset_id, "empty", ["a", "  "])
+
+
 def test_preprocessing_fit_fails_when_ids_are_outside_training_split(tmp_path):
     _dataset(tmp_path)
     with TrainingRun(tmp_path) as run:
