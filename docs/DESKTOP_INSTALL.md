@@ -7,7 +7,7 @@ TradeGuard Studio is a native Windows desktop application. The intended user exp
 When a verified installer is available:
 
 1. Download the `TradeGuard-Studio-Windows-Installer` artifact from the latest successful **Windows desktop build** in GitHub Actions, or use the installer attached to a verified GitHub Release.
-2. Run `TradeGuard-Setup-0.5.0.exe` and follow the setup screens.
+2. Run `TradeGuard-Setup-0.6.0.exe` and follow the setup screens.
 3. Launch **TradeGuard Studio** from the Windows Start Menu.
 4. On **Quick Audit**, choose the folder containing your trading project.
 5. Review detected files, then click **Run Quick Audit**.
