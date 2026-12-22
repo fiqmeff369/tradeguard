@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.4.0 — alpha project-audit workflow. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
+0.4.1 — alpha reliability release. CSV OHLCV and MTF checks use bounded-memory chunks, exact duplicate detection, explicit approximate-quantile metadata, audit run metadata and per-file evidence. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
 
 ## Install
 
@@ -43,7 +43,7 @@ After the Windows desktop build completes, the installer is available as the `Tr
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
-The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across detected market data, Python source, ONNX models and an optional execution configuration. It profiles OHLCV/spread distributions, checks explicit MTF availability timestamps, scans Python source for leakage heuristics, inspects ONNX structure and attempts a bounded synthetic runtime smoke test, and runs execution scenarios only when explicit assumptions are provided. It also includes saved audit reports and a capabilities page. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
+The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across detected market data, Python source, ONNX models and an optional execution configuration. CSV OHLCV and MTF checks are processed in bounded chunks rather than loading the complete table into RAM. Duplicate timestamp counts remain exact through a temporary disk-backed index; profile medians and spread quantiles use a bounded deterministic sample on large files and are explicitly labelled as approximate. Reports include a run ID, timestamps, runtime versions, audit settings and per-check source file evidence. It also includes saved audit reports and a capabilities page. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
 
 ### Developer options
 
@@ -177,10 +177,11 @@ python -m pytest
 
 ## Design boundaries and important cautions
 
-- Dataset profiling is descriptive; it does not prove feed completeness. Gap metrics need market-session context.
+- Dataset profiling is descriptive; it does not prove feed completeness. Gap metrics need market-session context. CSV checks use 100,000-row chunks by default, an exact disk-backed timestamp index, and bounded deterministic samples (20,000 values) for large-file quantiles. Row counts, extrema and means use every valid row; medians and quantiles may be approximate.
 - Python leakage scanning uses heuristics. No matches do not prove the dataset is free from future leakage. Temporal split checks validate only the boundaries declared in `tradeguard_audit.json`, not the actual rows selected by training code. Labels, rolling indicators, normalization, and feature engineering still need review.
 - An ONNX synthetic zero-input smoke test is not a representative-input test and does not establish PyTorch/ONNX/MT5 parity.
 - Execution scenarios are simplified estimates from explicit assumptions, not broker fill guarantees or tick-level replay.
+- Audit evidence records file paths relative to the project, file sizes and modification timestamps. SHA-256 file hashing is not enabled by default, so this metadata is not a cryptographic content identity.
 - For MTF checks, timestamps must mean **availability time**. Using a candle's opening timestamp when its values are only known at candle close can create false confidence.
 - Matching ONNX outputs does not prove MT5 uses the same raw data, preprocessing, feature order, or candle shift. Capture and compare the exact tensors passed into inference in each environment.
 - The execution model is a simplified calculator. Broker symbol specifications, tick size/value, contract size, account currency, commissions, swap schedules, stop execution, and liquidity differ.
