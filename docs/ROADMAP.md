@@ -36,13 +36,13 @@
 - [x] Runtime split and preprocessing fit membership evidence
 - [x] Reproducibility audit integrated into Quick Audit
 
-### v0.8 — multi-format datasets and expanded framework adapters
-- [x] Streaming CSV and JSONL/NDJSON dataset adapters
-- [x] Optional PyArrow adapters for Parquet, Feather and Arrow IPC
-- [x] Source-level sample identity re-audit for supported file formats
-- [x] Extensible custom dataset adapter registry
-- [x] PyTorch Lightning, LightGBM, CatBoost and Hugging Face integrations
-- [x] TensorFlow dataset and Hugging Face dataset metadata hooks
+### v0.8 — multi-format datasets and expanded framework adapters (validation in progress)
+- [ ] Streaming CSV and JSONL/NDJSON dataset adapters
+- [ ] Optional PyArrow adapters for Parquet, Feather and Arrow IPC
+- [ ] Source-level sample identity re-audit for supported file formats
+- [ ] Extensible custom dataset adapter registry and dynamic Quick Audit discovery
+- [ ] PyTorch Lightning, LightGBM, CatBoost and Hugging Face integrations
+- [ ] TensorFlow dataset and Hugging Face dataset metadata hooks
 
 ## Candidate next milestones
 
