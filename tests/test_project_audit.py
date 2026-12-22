@@ -221,3 +221,31 @@ def test_project_discovery_reports_when_file_limit_is_reached(tmp_path: Path):
 
     assert result["total_files"] == 1
     assert result["scan_truncated"] is True
+
+
+def test_quick_audit_warns_when_source_changes_after_discovery(tmp_path: Path):
+    csv_path = tmp_path / "bars_M1.csv"
+    pd.DataFrame({
+        "time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "open": [100.0, 101.0],
+        "high": [102.0, 103.0],
+        "low": [99.0, 100.0],
+        "close": [101.0, 102.0],
+        "volume": [10, 12],
+    }).to_csv(csv_path, index=False)
+
+    def mutate_after_file(payload):
+        if payload.get("phase") == "file_complete":
+            csv_path.write_text(csv_path.read_text(encoding="utf-8") + "\\n", encoding="utf-8")
+
+    result = run_quick_audit(tmp_path, progress_callback=mutate_after_file)
+    stability = next(item for item in result["results"] if item["check"] == "Source file stability")
+    assert stability["status"] == "WARNING"
+    assert stability["evidence"]["source"]["source_changed_since_discovery"] is True
+
+
+def test_quick_audit_rejects_invalid_runtime_limits(tmp_path: Path):
+    import pytest
+
+    with pytest.raises(ValueError, match="csv_chunksize"):
+        run_quick_audit(tmp_path, csv_chunksize=0)
