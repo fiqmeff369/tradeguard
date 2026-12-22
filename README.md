@@ -5,7 +5,7 @@
 TradeGuard helps developers inspect three failure points that often get treated separately:
 
 1. **Model deployment:** does an ONNX graph expose the expected inputs and outputs, and do its numerical outputs match a reference implementation?
-2. **Market data:** are OHLCV bars internally consistent, and were multi-timeframe features actually available at the decision timestamp?
+2. **Market data and leakage:** are OHLCV bars internally consistent, were multi-timeframe features available at decision time, and do declared train/validation/test splits respect chronology and purge gaps?
 3. **Execution assumptions:** how do bid/ask spread, adverse slippage, commission, and swap affect a simple round trip?
 
 TradeGuard is a set of composable Python utilities, not an automated trading system, a broker, or a profitability guarantee.
@@ -178,7 +178,7 @@ python -m pytest
 ## Design boundaries and important cautions
 
 - Dataset profiling is descriptive; it does not prove feed completeness. Gap metrics need market-session context.
-- Python leakage scanning uses heuristics. No matches do not prove the dataset is free from future leakage. Labels, rolling indicators, normalization, split boundaries, and feature engineering still need review.
+- Python leakage scanning uses heuristics. No matches do not prove the dataset is free from future leakage. Temporal split checks validate only the boundaries declared in `tradeguard_audit.json`, not the actual rows selected by training code. Labels, rolling indicators, normalization, and feature engineering still need review.
 - An ONNX synthetic zero-input smoke test is not a representative-input test and does not establish PyTorch/ONNX/MT5 parity.
 - Execution scenarios are simplified estimates from explicit assumptions, not broker fill guarantees or tick-level replay.
 - For MTF checks, timestamps must mean **availability time**. Using a candle's opening timestamp when its values are only known at candle close can create false confidence.
