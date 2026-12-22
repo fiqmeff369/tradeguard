@@ -7,7 +7,7 @@ TradeGuard Studio is a native Windows desktop application. The intended user exp
 When a verified installer is available:
 
 1. Download the `TradeGuard-Studio-Windows-Installer` artifact from the latest successful **Windows desktop build** in GitHub Actions, or use the installer attached to a verified GitHub Release.
-2. Run `TradeGuard-Setup-0.3.0.exe` and follow the setup screens.
+2. Run `TradeGuard-Setup-0.4.0.exe` and follow the setup screens.
 3. Launch **TradeGuard Studio** from the Windows Start Menu.
 4. On **Quick Audit**, choose the folder containing your trading project.
 5. Review detected files, then click **Run Quick Audit**.
@@ -33,9 +33,9 @@ The generated standalone app is in `dist\TradeGuardStudio\`. The installer is in
 
 ## Current product scope
 
-- Quick Audit scans a selected project folder and checks supported OHLCV CSV files, explicit MTF availability timestamps, and ONNX graph structure.
+- Quick Audit scans a selected project folder for OHLCV/spread profiling, explicit MTF availability timestamps, Python leakage heuristics, ONNX graph and synthetic runtime checks, and optional explicit execution scenarios.
 - PyTorch checkpoints and NPZ tensor archives are detected but not loaded or compared automatically.
-- Full feature-generation leakage review, PyTorch/ONNX/MT5 parity, and broker-specific execution replay require additional inputs and future implementation.
+- Static leakage scanning cannot prove a pipeline is safe; full label/scaler/split review still needs training code and explicit split metadata. Synthetic ONNX runtime tests do not establish PyTorch/ONNX/MT5 parity. Execution scenarios are simplified estimates, not broker-specific tick replay.
 - Selected files are processed locally; no project data is uploaded to a TradeGuard service.
 
 TradeGuard is alpha software. It is not a trading bot, broker connection or profitability guarantee.
