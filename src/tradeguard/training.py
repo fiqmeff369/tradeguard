@@ -352,6 +352,129 @@ class TrainingRun:
         )
         return identity
 
+    def load_dataset(
+        self,
+        path: str | Path,
+        loader: Any,
+        *loader_args: Any,
+        dataset_id: str | None = None,
+        role: str = "training",
+        loader_kwargs: Mapping[str, Any] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> tuple[str, Any]:
+        """Hash and register a file immediately before passing it to its loader.
+
+        The file is re-hashed after the loader returns. A changed file fails
+        closed, because the captured byte identity would no longer describe a
+        stable loader input.
+        """
+        self._ensure_open()
+        if not callable(loader):
+            raise TypeError("loader must be callable")
+        identity = self.register_dataset(
+            path, dataset_id=dataset_id, role=role, metadata=metadata
+        )
+        source = _safe_project_path(self.project_root, path, must_exist=True)
+        before_hash = self.datasets[identity]["sha256"]
+        try:
+            loaded = loader(source, *loader_args, **dict(loader_kwargs or {}))
+        except BaseException as exc:
+            self.record_event(
+                "dataset_load_failed",
+                dataset_id=identity,
+                loader_type=_object_type(loader),
+                exception_type=type(exc).__name__,
+                exception_message=str(exc)[:1000],
+            )
+            raise
+        after = _file_snapshot(source)
+        if after["sha256"] != before_hash:
+            self.record_event(
+                "dataset_load_integrity_failed",
+                dataset_id=identity,
+                expected_sha256=before_hash,
+                actual_sha256=after["sha256"],
+            )
+            raise TrainingProvenanceError(
+                "Dataset bytes changed while the registered loader was reading the file"
+            )
+        shape = getattr(loaded, "shape", None)
+        try:
+            shape_value = [int(item) if item is not None else None for item in shape] if shape is not None else None
+        except (TypeError, ValueError):
+            shape_value = repr(shape)[:200]
+        try:
+            loaded_length = int(len(loaded))
+        except (TypeError, ValueError, AttributeError, OverflowError):
+            loaded_length = None
+        self.record_event(
+            "dataset_loader_completed",
+            dataset_id=identity,
+            loader_type=_object_type(loader),
+            loaded_object_type=_object_type(loaded),
+            loaded_length=loaded_length,
+            loaded_shape=shape_value,
+            dataset_sha256=before_hash,
+        )
+        return identity, loaded
+
+    def fit_preprocessor(
+        self,
+        transformer: Any,
+        X: Any,
+        *fit_args: Any,
+        dataset_id: str,
+        fit_row_ids: Iterable[Any] | None,
+        name: str | None = None,
+        split_name: str = "train",
+        library: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+        fit_kwargs: Mapping[str, Any] | None = None,
+        enforce_train_membership: bool = True,
+        require_verifiable: bool = False,
+    ) -> Any:
+        """Fit a transformer and bind that fit call to its exact supplied IDs."""
+        operation = name or _object_type(transformer)
+        evidence = self.record_preprocessing_fit(
+            operation,
+            dataset_id=dataset_id,
+            fit_row_ids=fit_row_ids,
+            split_name=split_name,
+            library=library,
+            parameters=parameters,
+        )
+        if evidence["membership_status"] == "FAIL" and enforce_train_membership:
+            self.record_event(
+                "preprocessor_fit_blocked",
+                operation_name=operation,
+                reason=evidence["membership_detail"],
+            )
+            raise TrainingProvenanceError(
+                f"Preprocessor fit blocked: {evidence['membership_detail']}"
+            )
+        if require_verifiable and evidence["membership_status"] != "PASS":
+            self.record_event(
+                "preprocessor_fit_blocked",
+                operation_name=operation,
+                reason="Exact training-row membership could not be verified.",
+            )
+            raise TrainingProvenanceError(
+                "Preprocessor fit requires verifiable training-row membership"
+            )
+        self.record_event("preprocessor_fit_started", operation_name=operation)
+        try:
+            result = transformer.fit(X, *fit_args, **dict(fit_kwargs or {}))
+        except BaseException as exc:
+            self.record_event(
+                "preprocessor_fit_failed",
+                operation_name=operation,
+                exception_type=type(exc).__name__,
+                exception_message=str(exc)[:1000],
+            )
+            raise
+        self.record_event("preprocessor_fit_completed", operation_name=operation)
+        return result
+
     def record_split(
         self,
         dataset_id: str,
