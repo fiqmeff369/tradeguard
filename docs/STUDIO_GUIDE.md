@@ -26,7 +26,7 @@ TradeGuard scans supported files inside subfolders while skipping common generat
 
 ### OHLCV market data
 
-For CSV files with recognizable timestamp, open, high, low and close columns, TradeGuard checks:
+For CSV files with recognizable timestamp, open, high, low and close columns, TradeGuard reads only the required columns in 100,000-row chunks by default. It does not load the entire OHLCV table into memory. It checks:
 - invalid or missing timestamps;
 - duplicate and out-of-order timestamps;
 - non-numeric or missing OHLCV values;
@@ -34,12 +34,14 @@ For CSV files with recognizable timestamp, open, high, low and close columns, Tr
 - negative and zero volume, when a volume column exists;
 - gaps against a timeframe inferred from common filename tokens such as M1, M5, M15, M30, H1 and H4;
 - descriptive price/volume statistics, date coverage and spread percentiles (p50/p90/p95/p99) when a recognized spread column exists.
+- exact duplicate timestamp counts using a temporary disk-backed SQLite index, which is deleted after the audit.
+- counts, extrema and means over all valid numeric values. Median and spread quantiles use a deterministic bounded sample when the dataset is larger than the sample limit; the report identifies when they are approximate.
 
 Market-session gaps are warnings. They should not automatically be treated as bad data.
 
 ### Multi-timeframe timestamp availability
 
-For CSV files containing a decision timestamp and explicitly named availability columns (for example `m15_available_at`), TradeGuard flags a source timestamp later than the decision timestamp.
+For CSV files containing a decision timestamp and explicitly named availability columns (for example `m15_available_at`), TradeGuard streams the required timestamp columns in chunks and flags a source timestamp later than the decision timestamp.
 
 The availability columns must represent the moment the feature became observable—normally candle close, not candle open. This check does not prove that indicator calculations, labels, scaling or feature-generation code are free from future leakage.
 
@@ -104,6 +106,9 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 
 ## Current limitations
 
+- CSV quantiles on large datasets are estimates from a bounded deterministic sample; counts, extrema, means and duplicate timestamp counts use all rows.
+- Audit evidence records relative source path, size and modification time, but does not compute cryptographic SHA-256 checksums by default.
+- Project discovery is capped at 20,000 supported files per audit; reaching the cap is reported as NOT RUN for the unscanned remainder.
 - Leakage scanning is heuristic and does not prove label, scaling or feature-generation safety. Temporal split validation checks declared boundaries and purge gaps only, not the actual row assignment in training code.
 - ONNX synthetic smoke tests are not representative input tests or PyTorch/ONNX/MT5 parity checks.
 - Execution scenarios use supplied assumptions and are not tick-level broker execution replay.
