@@ -146,10 +146,12 @@ the registered source file and compares them to the recorded identities.
 
 Custom adapters implement format_name, extensions, inspect(path, options=...)
 and iter_records(path, columns=..., options=...), then register themselves with
-register_dataset_format_adapter(). This lets teams add database, HDF5, Zarr,
-TFRecord or other source formats without changing TrainingRun. A custom
-adapter only receives source-level verification when it is installed and
-registered in the environment performing the audit.
+register_dataset_format_adapter(). Registered suffixes are added to project
+discovery dynamically, so Quick Audit can identify and inspect those custom
+files without editing its built-in suffix list. This lets teams add database,
+HDF5, Zarr, TFRecord or other source formats without changing TrainingRun.
+A custom adapter only receives source-level verification when it is installed
+and registered in the environment performing the audit.
 
 ## Framework adapters
 
