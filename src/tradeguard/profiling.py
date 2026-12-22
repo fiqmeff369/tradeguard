@@ -77,6 +77,9 @@ def profile_ohlcv(
         metrics["expected_interval"] = str(interval)
         metrics["gap_steps"] = int((deltas > interval).sum())
         metrics["irregular_steps"] = int((deltas != interval).sum())
+        metrics["estimated_missing_intervals"] = int(
+            sum(max(int((delta / interval).__ceil__()) - 1, 0) for delta in deltas if delta > interval)
+        )
         metrics["largest_gap_seconds"] = float(deltas.max().total_seconds())
 
     if spread_col is None:
