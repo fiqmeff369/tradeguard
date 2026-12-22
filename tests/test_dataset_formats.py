@@ -11,6 +11,7 @@ from tradeguard.dataset_formats import (
     iter_dataset_records,
     register_dataset_format_adapter,
 )
+from tradeguard.project_audit import run_quick_audit, scan_project
 from tradeguard.training import TrainingProvenanceError, TrainingRun, audit_training_manifest
 
 
@@ -201,3 +202,28 @@ def test_custom_dataset_format_adapter_can_be_registered(tmp_path):
     )
     assert inspect_dataset_file(source).format == "tradeguard-test-format"
     assert len(list(iter_dataset_records(source))) == 2
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("rows.tgdata")
+        assert run.datasets[dataset_id]["format"] == "tradeguard-test-format"
+        assert run.datasets[dataset_id]["format_adapter_status"] == "INSPECTED"
+
+
+def test_quick_audit_discovers_and_inspects_jsonl_dataset(tmp_path):
+    (tmp_path / "rows.jsonl").write_text(
+        '{"sample_id":"a","split":"train"}\\n'
+        '{"sample_id":"b","split":"validation"}\\n',
+        encoding="utf-8",
+    )
+    discovered = scan_project(tmp_path)
+    item = next(entry for entry in discovered["files"] if entry["relative_path"] == "rows.jsonl")
+    assert item["kind"] == "JSON Lines dataset"
+
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "rows.jsonl"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "PASS"
+    assert result["details"]["format"] == "jsonl"
+    assert result["details"]["row_count"] == 2
