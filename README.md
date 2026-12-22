@@ -13,7 +13,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.7.0 — universal training provenance and framework integration. TradeGuard now offers a framework-neutral runtime manifest and thin instrumentation adapters for PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom training loops. It connects registered dataset bytes, exact split sample IDs, preprocessing fit membership, transformations, feature schemas, training configuration, code/runtime metadata and exported model hashes. The API is documented in [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
+0.8.0 — universal training provenance and framework integration. TradeGuard now offers a framework-neutral runtime manifest and thin instrumentation adapters for PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom training loops. It connects registered dataset bytes, exact split sample IDs, preprocessing fit membership, transformations, feature schemas, training configuration, code/runtime metadata and exported model hashes. Dataset source adapters cover CSV, JSONL/NDJSON, Parquet, Feather and Arrow IPC; Arrow support is an optional extra. Framework adapters now include PyTorch loops/Lightning, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost and Hugging Face Trainer/Datasets. The API is documented in [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
 
 ## Install
 
@@ -225,10 +225,10 @@ print(result.to_dict())
 ```
 
 
-## Universal training provenance (v0.7.0)
+## Universal training provenance (v0.8.0)
 
 TradeGuard is designed as a universal auditor for machine-learning and trading-AI
-projects, not a framework- or model-specific tool. The v0.7.0 runtime recorder
+projects, not a framework- or model-specific tool. The v0.8.0 runtime recorder
 connects dataset snapshots, actual sample IDs from split operations, preprocessing
 fit inputs, transformations, feature schemas, training configuration, framework
 versions, code revision and model artifact hashes.
