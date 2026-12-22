@@ -13,7 +13,7 @@ import customtkinter as ctk
 from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.4.1"
+APP_VERSION = "0.5.0"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
@@ -566,11 +566,16 @@ class TradeGuardDesktop(ctk.CTk):
                 "ONNX validation: structural checker plus a bounded synthetic zero-input runtime smoke test when the model has supported static input shapes.",
                 "Dataset profiling: exact row counts, extrema and means; bounded deterministic samples for median and spread quantiles on large files.",
                 "Audit evidence: run ID, timestamps, runtime versions, source file sizes and modification times, configured limits, and per-check technical details.",
-                "Leakage checks: scans Python source for suspicious patterns and validates declared train/validation/test chronology plus purge gaps from tradeguard_audit.json. Neither proves the actual training pipeline is safe.",
+                "Python AST analysis: parses Python modules without executing them and identifies scaler fitting before splits, fit on non-train inputs, and non-temporal splitters.",
+                "Notebook analysis: scans Jupyter code cells in notebook order, maps findings to cell/line, and never executes notebook code.",
+                "Feature data flow: traces selected train-split outputs through direct feature-transform assignments and reports preprocessing call sites.",
+                "Actual row-level temporal audit: reads the configured split column in CSV chunks; checks split labels, timestamp ranges, duplicate row IDs, label-end/horizon windows, purge and configured embargo gaps.",
+                "Declared split metadata: validates configured train/validation/test date boundaries, but is not a substitute for actual row-level validation.",
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
             ("Needs additional inputs or future work", [
-                "Leakage source scanning is heuristic and cannot prove the absence of leakage; inspect flagged lines and validate time splits, labels, scalers and feature availability.",
+                "AST and notebook scanning is static analysis: it does not execute code, resolve all dynamic data flow, or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
+                "Actual row-level validation only describes the CSV and split labels named in tradeguard_audit.json. It does not prove the training code consumed exactly those rows or used the same scaler inputs.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
                 "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
                 "File SHA-256 hashing is not computed by default; file evidence uses relative path, size and modification time.",
