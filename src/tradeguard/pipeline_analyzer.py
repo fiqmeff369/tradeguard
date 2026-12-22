@@ -14,7 +14,7 @@ from typing import Any
 
 IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist",
-    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox", "tests",
 }
 SCALER_FACTORIES = {
     "standardscaler", "minmaxscaler", "maxabsscaler", "robustscaler",
@@ -287,7 +287,10 @@ class _PipelineVisitor(ast.NodeVisitor):
         if self.target_column:
             feature_target_names = {
                 name.lower() for name in target_names
-                if any(token in name.lower() for token in ("feature", "predictor", "input", "column", "x_"))
+                if (
+                    any(token in name.lower() for token in ("feature", "predictor", "input", "column", "x_"))
+                    or name.lower() == "x"
+                )
             }
             if feature_target_names:
                 for child in ast.walk(node.value):
