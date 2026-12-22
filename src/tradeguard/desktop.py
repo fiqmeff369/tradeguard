@@ -13,7 +13,7 @@ import customtkinter as ctk
 from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
@@ -254,7 +254,7 @@ class TradeGuardDesktop(ctk.CTk):
 
         run_card = self._card(
             page, "03  Run the quick audit",
-            "One click runs supported OHLCV checks, MTF availability checks and ONNX graph inspection for detected files. Checks that need missing inputs are explicitly marked Not Run."
+            "One click profiles OHLCV and spread data, checks MTF availability, scans Python source for leakage heuristics, inspects and smoke-tests ONNX, and runs explicitly configured execution scenarios. Unsupported checks remain NOT RUN."
         )
         self.run_button = self._button(run_card, "Run Quick Audit", self._start_audit, 190)
         self.run_button.pack(anchor="w", padx=16, pady=(0, 14))
@@ -395,7 +395,7 @@ class TradeGuardDesktop(ctk.CTk):
         foot.pack(fill="x", pady=(10, 7))
         ctk.CTkLabel(
             foot,
-            text="Not checked automatically: full feature-generation leakage, PyTorch↔ONNX↔MT5 numerical parity, and broker-specific execution realism. These need additional reference files or assumptions.",
+            text="Important limits: source-code leakage scanning is heuristic; synthetic ONNX smoke tests are not model parity; execution scenarios use your supplied assumptions and are not broker fills. Review every WARNING and NOT RUN result.",
             text_color=MUTED, wraplength=900, justify="left",
             font=ctk.CTkFont(size=10)
         ).pack(anchor="w", padx=12, pady=11)
@@ -541,12 +541,15 @@ class TradeGuardDesktop(ctk.CTk):
                 "OHLCV structure: invalid candle ranges, missing/non-numeric values, duplicates and timestamp order.",
                 "Common timeframe interval gaps: shown as warnings because market sessions may contain valid breaks.",
                 "MTF timestamp availability: identifies source timestamps later than a supplied decision timestamp.",
-                "ONNX graph inspection: checks that a model can be loaded and passes the ONNX structural checker.",
+                "ONNX validation: structural checker plus a bounded synthetic zero-input runtime smoke test when the model has supported static input shapes.",
+                "Dataset profiling: date coverage, OHLCV descriptive statistics, interval gaps, volume and spread percentiles when a spread column exists.",
+                "Leakage heuristics: scans Python source for suspicious negative shifts, backfills, centered rolling windows, fit_transform and random splits. No matches are not proof of safety.",
+                "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
             ("Needs additional inputs or future work", [
-                "Full feature-generation and label leakage review needs the training/preprocessing pipeline.",
+                "Leakage source scanning is heuristic and cannot prove the absence of leakage; inspect flagged lines and validate time splits, labels, scalers and feature availability.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
-                "Execution realism needs broker symbol specifications, quotes, commission, swap and slippage assumptions.",
+                "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
                 "PyTorch checkpoint architecture and weight validation is not automated in this release.",
             ]),
             ("Privacy", [
