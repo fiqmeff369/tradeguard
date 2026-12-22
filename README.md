@@ -223,6 +223,44 @@ result = simulate_round_trip(
 print(result.to_dict())
 ```
 
+
+## Training-pipeline provenance and dataset manifests
+
+TradeGuard 0.6.0 includes interprocedural AST summaries across project-local Python imports, helper-function parameters and return values. It can trace selected train_test_split training outputs through simple feature-engineering helpers and evaluate whether visible scaler-fit call sites receive training-derived data. This is static analysis: project code is never imported or executed, and dynamic dispatch or runtime tensor contents are outside its proof scope.
+
+To bind the actual row-level audit to an exported training dataset, call the manifest exporter from the training pipeline after writing its final row CSV:
+
+~~~python
+from tradeguard.dataset_manifest import export_dataset_manifest
+
+export_dataset_manifest(
+    project_folder=PROJECT_ROOT,
+    dataset_csv="data/training_rows.csv",  # exact path passed to the training loader
+    manifest_json="artifacts/tradeguard_dataset_manifest.json",
+    timestamp_column="decision_time",
+    split_column="split",
+    split_values={"train": "train", "validation": "val", "test": "test"},
+    row_id_column="sample_id",
+    pipeline_run_id=TRAINING_RUN_ID,       # unique ID for this training execution
+    training_entrypoint="train.py",
+)
+~~~
+
+Then add dataset_manifest_audit alongside row_level_temporal_audit in tradeguard_audit.json:
+
+~~~json
+{
+  "dataset_manifest_audit": {
+    "manifest_json": "artifacts/tradeguard_dataset_manifest.json",
+    "require_pipeline_run_id": true
+  }
+}
+~~~
+
+The manifest records raw-file SHA-256, byte size, ordered columns, row count, per-split counts and order-independent per-split row-ID multiset digests. Quick Audit compares those records with the CSV it streams for the temporal audit. See the [Studio guide](docs/STUDIO_GUIDE.md#bind-the-row-audit-to-the-training-pipelines-exported-dataset-manifest) for the complete combined configuration.
+
+The exporter must be called by the training pipeline on the exact dataset path consumed by its loader. A matching manifest proves file and row-identity consistency, but cannot independently observe which file an arbitrary training process actually loaded.
+
 ## Run tests
 
 ```bash
