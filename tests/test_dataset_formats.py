@@ -210,8 +210,8 @@ def test_custom_dataset_format_adapter_can_be_registered(tmp_path):
 
 def test_quick_audit_discovers_and_inspects_jsonl_dataset(tmp_path):
     (tmp_path / "rows.jsonl").write_text(
-        '{"sample_id":"a","split":"train"}\\n'
-        '{"sample_id":"b","split":"validation"}\\n',
+        '{"sample_id":"a","split":"train"}\n'
+        '{"sample_id":"b","split":"validation"}\n',
         encoding="utf-8",
     )
     discovered = scan_project(tmp_path)
