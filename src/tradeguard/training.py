@@ -685,6 +685,73 @@ class TrainingRun:
             )
         return results
 
+    def record_partitions_from_frame(
+        self,
+        dataset_id: str,
+        frame: Any,
+        *,
+        split_column: str,
+        row_id_column: str,
+        split_values: Mapping[str, Any] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Capture split IDs from one loaded table and bind them to CSV source columns.
+
+        By default, split names are the string values found in split_column.
+        For example, use {"train": "train", "validation": "val", "test": "test"}
+        when internal names differ from the source CSV labels.
+        """
+        self._ensure_open()
+        dataset = self._require_dataset(dataset_id)
+        if not isinstance(split_column, str) or not split_column.strip():
+            raise ValueError("split_column must be a non-empty column name")
+        if not isinstance(row_id_column, str) or not row_id_column.strip():
+            raise ValueError("row_id_column must be a non-empty column name")
+        try:
+            labels = frame[split_column]
+            if split_values is None:
+                unique_values = labels.dropna().unique().tolist()
+                normalized = {str(value): value for value in unique_values}
+            else:
+                if not isinstance(split_values, Mapping) or not split_values:
+                    raise ValueError("split_values must be a non-empty mapping")
+                normalized = {str(name): value for name, value in split_values.items()}
+            if len({str(value) for value in normalized.values()}) != len(normalized):
+                raise ValueError("split_values must use a unique source label per split")
+            ids_column = frame[row_id_column]
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError(
+                "Loaded frame must expose both the split and row-identity columns"
+            ) from exc
+
+        results: dict[str, dict[str, Any]] = {}
+        for split_name, source_value in normalized.items():
+            try:
+                identities = frame.loc[labels == source_value, row_id_column]
+            except (AttributeError, KeyError, TypeError) as exc:
+                raise ValueError("Loaded frame must support pandas-like boolean row selection") from exc
+            if hasattr(identities, "to_list"):
+                identities = identities.to_list()
+            elif hasattr(identities, "tolist"):
+                identities = identities.tolist()
+            results[split_name] = self.record_split(dataset_id, split_name, identities)
+
+        dataset["row_identity_contract"] = {
+            "row_id_column": row_id_column,
+            "split_column": split_column,
+            "split_values": {name: str(value) for name, value in normalized.items()},
+            "source_verification": (
+                "csv" if dataset.get("format") == "csv" else "not_available_for_format"
+            ),
+        }
+        self.record_event(
+            "dataset_partitions_captured",
+            dataset_id=dataset_id,
+            row_id_column=row_id_column,
+            split_column=split_column,
+            split_names=list(normalized),
+        )
+        return results
+
     def record_fit_operation(
         self,
         operation_name: str,
