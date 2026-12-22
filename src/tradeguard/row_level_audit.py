@@ -225,7 +225,7 @@ def audit_row_level_temporal_splits(
                                 row_label_end_ns = expected_end_ns
                             elif label_end_col:
                                 actual_label_end, actual_valid = _timestamp_series(rows[label_end_col])
-                                both_h = actual_valid & valid_horizon
+                                both_h = actual_valid & valid_horizon & local_valid
                                 if both_h.any():
                                     actual_ns = _to_ns(actual_label_end, both_h)
                                     decision_h_ns = _to_ns(local_decisions, both_h)
