@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from tradeguard.interprocedural import analyze_interprocedural_project
+
 IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox", "tests",
@@ -670,6 +672,34 @@ def analyze_pipeline_project(
                 "feature_columns": feature_columns,
             })
 
+    interprocedural = analyze_interprocedural_project(
+        root,
+        max_files=min(max_files, 2_000),
+        max_file_bytes=min(max_file_bytes, 2_000_000),
+    )
+    safe_fit_sites = {
+        (item["file"], int(item["line"]))
+        for item in interprocedural.get("safe_fit_sites", [])
+    }
+    if safe_fit_sites:
+        for document in documents:
+            document_path = document.get("path")
+            document["findings"] = [
+                finding for finding in document.get("findings", [])
+                if not (
+                    finding.get("rule") == "scaler_fit_scope_unverified"
+                    and (document_path, int(finding.get("line", -1))) in safe_fit_sites
+                )
+            ]
+        all_findings = [
+            finding for finding in all_findings
+            if not (
+                finding.get("rule") == "scaler_fit_scope_unverified"
+                and (finding.get("file"), int(finding.get("line", -1))) in safe_fit_sites
+            )
+        ]
+    all_findings.extend(interprocedural.get("findings", []))
+
     parse_errors = [
         {"file": item["path"], **item["parse_error"]}
         for item in documents if item.get("parse_error")
@@ -702,6 +732,7 @@ def analyze_pipeline_project(
         "finding_count": len(all_findings),
         "findings": all_findings,
         "documents": documents,
+        "interprocedural": interprocedural,
         "walk_errors": walk_errors,
         "execution_policy": "Source and notebook code are parsed but never executed.",
         "scope_limit": (
