@@ -460,34 +460,60 @@ class TrainingRun:
         format: str | None = None,
         row_count: int | None = None,
         columns: Sequence[str] | None = None,
+        format_options: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> str:
-        """Hash a dataset file at the point the training pipeline registers it."""
+        """Hash and inspect a source file through its registered format adapter."""
         self._ensure_open()
         source = _safe_project_path(self.project_root, path, must_exist=True)
         relative = source.relative_to(self.project_root).as_posix()
         identity = str(dataset_id or relative)
         if not identity.strip() or identity in self.datasets:
             raise ValueError(f"dataset_id must be unique and non-empty: {identity!r}")
-        detected_format = str(format or source.suffix.lstrip(".") or "unknown").lower()
+
+        detected_format = normalize_dataset_format(format, source)
         snapshot = _file_snapshot(source)
         detected_columns = list(columns) if columns is not None else None
-        detected_rows = row_count
-        if detected_format == "csv" and (detected_columns is None or detected_rows is None):
-            csv_columns, csv_rows = _csv_metadata(source)
-            detected_columns = detected_columns or csv_columns
-            detected_rows = csv_rows if detected_rows is None else detected_rows
-        if detected_rows is not None and int(detected_rows) < 0:
+        detected_rows = int(row_count) if row_count is not None else None
+        adapter_status = "NOT_AVAILABLE"
+        try:
+            file_info = inspect_dataset_file(
+                source,
+                format_name=detected_format,
+                options=format_options,
+            )
+        except DatasetFormatError:
+            # Preserve custom formats as explicitly unverified sources. They can
+            # still be registered, but source-level identity re-audit will warn.
+            file_info = None
+        if file_info is not None:
+            adapter_status = "INSPECTED"
+            if detected_rows is not None and detected_rows != file_info.row_count:
+                raise TrainingProvenanceError(
+                    f"Declared row_count {detected_rows} differs from inspected "
+                    f"{file_info.format} row_count {file_info.row_count}."
+                )
+            if detected_columns is not None and tuple(map(str, detected_columns)) != file_info.columns:
+                raise TrainingProvenanceError(
+                    f"Declared columns differ from the inspected {file_info.format} schema."
+                )
+            detected_rows = file_info.row_count
+            detected_columns = list(file_info.columns)
+
+        if detected_rows is not None and detected_rows < 0:
             raise ValueError("row_count cannot be negative")
+        normalized_options = _json_safe(format_options or {})
         self.datasets[identity] = {
             "dataset_id": identity,
             "path": relative,
             "role": str(role),
             "format": detected_format,
+            "format_options": normalized_options,
+            "format_adapter_status": adapter_status,
             "sha256": snapshot["sha256"],
             "size_bytes": snapshot["size_bytes"],
             "snapshot_stable": snapshot["snapshot_stable"],
-            "row_count": int(detected_rows) if detected_rows is not None else None,
+            "row_count": detected_rows,
             "columns": [str(item) for item in detected_columns] if detected_columns is not None else None,
             "metadata": _json_safe(metadata or {}),
             "registered_at_utc": _utc_now(),
@@ -496,8 +522,11 @@ class TrainingRun:
             "dataset_registered",
             dataset_id=identity,
             path=relative,
+            format=detected_format,
+            format_adapter_status=adapter_status,
             sha256=snapshot["sha256"],
             size_bytes=snapshot["size_bytes"],
+            row_count=detected_rows,
         )
         return identity
 
@@ -509,6 +538,8 @@ class TrainingRun:
         dataset_id: str | None = None,
         role: str = "training",
         loader_kwargs: Mapping[str, Any] | None = None,
+        format: str | None = None,
+        format_options: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> tuple[str, Any]:
         """Hash and register a file immediately before passing it to its loader.
@@ -521,7 +552,12 @@ class TrainingRun:
         if not callable(loader):
             raise TypeError("loader must be callable")
         identity = self.register_dataset(
-            path, dataset_id=dataset_id, role=role, metadata=metadata
+            path,
+            dataset_id=dataset_id,
+            role=role,
+            format=format,
+            format_options=format_options,
+            metadata=metadata,
         )
         source = _safe_project_path(self.project_root, path, must_exist=True)
         before_hash = self.datasets[identity]["sha256"]
