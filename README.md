@@ -2,11 +2,12 @@
 
 **Open-source validation utilities for trading machine-learning systems.**
 
-TradeGuard helps developers inspect three failure points that often get treated separately:
+TradeGuard helps developers inspect four failure points that often get treated separately:
 
 1. **Model deployment:** does an ONNX graph expose the expected inputs and outputs, and do its numerical outputs match a reference implementation?
 2. **Market data and leakage:** are OHLCV bars internally consistent, were multi-timeframe features available at decision time, and do declared train/validation/test splits respect chronology and purge gaps?
 3. **Execution assumptions:** how do bid/ask spread, adverse slippage, commission, and swap affect a simple round trip?
+4. **Training provenance:** can the saved model be traced to the exact registered dataset bytes, split sample IDs, preprocessing fit inputs, run configuration and model artifact?
 
 TradeGuard is a set of composable Python utilities, not an automated trading system, a broker, or a profitability guarantee.
 
@@ -241,6 +242,12 @@ The wrappers observe calls explicitly routed through TradeGuard; they do not
 patch arbitrary processes or infer hidden sample IDs. Exact fit membership is
 only PASS when the pipeline supplies its real sample IDs. Missing identity
 evidence remains NOT_VERIFIABLE.
+
+To verify the saved evidence in Quick Audit, add a training_run_manifest_audit
+object to tradeguard_audit.json with the manifest path and, preferably, the
+expected run ID. Quick Audit re-hashes the registered dataset and model files
+and checks run status, split overlap and fit membership. See the framework
+integration guide for the complete configuration.
 
 ## Training-pipeline provenance and dataset manifests
 
