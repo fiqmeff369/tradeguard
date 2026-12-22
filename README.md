@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.4.1 — alpha reliability release. CSV OHLCV and MTF checks use bounded-memory chunks, exact duplicate detection, explicit approximate-quantile metadata, audit run metadata and per-file evidence. APIs may change. The ONNX integration is optional. The execution calculator is intentionally a small transparent model, not a full market simulator.
+0.5.0 — alpha deep-leakage and data-integrity release. In addition to bounded-memory dataset checks, TradeGuard parses Python and Jupyter pipelines without executing them, tracks selected preprocessing and split flows, inspects actual row-level split assignments, and validates label horizons, purge, embargo and overlap conditions. APIs may change. Static analysis findings remain review signals; they do not prove runtime safety.
 
 ## Install
 
@@ -43,7 +43,7 @@ After the Windows desktop build completes, the installer is available as the `Tr
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
-The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across detected market data, Python source, ONNX models and an optional execution configuration. CSV OHLCV and MTF checks are processed in bounded chunks rather than loading the complete table into RAM. Duplicate timestamp counts remain exact through a temporary disk-backed index; profile medians and spread quantiles use a bounded deterministic sample on large files and are explicitly labelled as approximate. Reports include a run ID, timestamps, runtime versions, audit settings and per-check source file evidence. It also includes saved audit reports and a capabilities page. It processes selected files locally and does not upload datasets or models to a TradeGuard server.
+The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across market data, Python modules, Jupyter notebooks, ONNX models and optional audit configuration. CSV OHLCV, MTF and row-level temporal checks are processed in bounded chunks. Python and notebook code are parsed, never executed. Row-level audit uses the configured split column and a temporary disk-backed index for exact row-ID and timestamp-overlap checks. Reports include a run ID, timestamps, runtime versions, audit settings and per-check source evidence. Files remain local and are not uploaded to a TradeGuard server.
 
 ### Developer options
 
@@ -113,7 +113,61 @@ joined = align_asof_no_lookahead(
 
 The first decision receives the latest H1 feature available at that time, never a later H1 row.
 
-### 3. Inspect ONNX and compare outputs
+### 3. Analyze Python and Jupyter training pipelines
+
+TradeGuard v0.5.0 includes a Python AST and Jupyter Notebook analyzer. It parses project source but never imports or executes it. It can identify:
+
+- scaler or transformer fitting before a split call;
+- fitting on a variable that is not traceable to a training subset;
+- common splitters that shuffle or do not guarantee chronological partitions;
+- selected feature-engineering operations such as rolling windows, shifts, differences, resampling, joins and imputations;
+- a configured target column appearing in a configured feature list or literal feature selection.
+
+The analyzer traces recognizable outputs from `train_test_split` and carries training-subset provenance through selected assignments. Dynamic Python, custom split functions, function-call behavior, runtime tensor contents and indirect aliases cannot always be resolved. Findings are **WARNING** signals for review. A source scan with no findings is **NOT RUN** at the project-safety level, not PASS.
+
+An optional `pipeline_audit` block in the project-root `tradeguard_audit.json` lets the analyzer check the target/feature contract explicitly:
+
+```json
+{
+  "pipeline_audit": {
+    "target_column": "target",
+    "feature_columns": ["open", "high", "low", "close", "volume"]
+  }
+}
+```
+
+### 4. Validate actual row-level train/validation/test assignments
+
+For a dataset with an explicit split column, configure a `row_level_temporal_audit` block. The split-value mapping order defines the chronological order to validate:
+
+```json
+{
+  "row_level_temporal_audit": {
+    "dataset_csv": "data/training_rows.csv",
+    "timestamp_column": "decision_time",
+    "split_column": "split",
+    "split_values": {
+      "train": "train",
+      "validation": "validation",
+      "test": "test"
+    },
+    "row_id_column": "sample_id",
+    "label_end_time_column": "label_end_time",
+    "label_horizon_minutes_column": "label_horizon_minutes",
+    "purge_minutes": 90,
+    "embargo_minutes": 30,
+    "embargo_after_splits": ["validation"]
+  }
+}
+```
+
+The auditor reads the configured CSV in chunks and checks actual rows, not just declared date strings. It verifies missing/unknown split labels, empty partitions, invalid timestamps, chronological partition ranges, repeated row IDs across partitions, timestamps present in multiple partitions, label ends before decision time, configured horizon consistency, label windows crossing into the next partition, purge gaps and configured embargo gaps.
+
+You can provide a fixed `label_horizon_minutes` instead of `label_horizon_minutes_column`. When both an actual `label_end_time_column` and a horizon are present, TradeGuard compares them using `label_horizon_tolerance_seconds` (default 1 second). The purge gap is measured from the previous partition's latest label end when available, otherwise from its latest decision timestamp. Embargo is measured from the previous partition's latest decision timestamp and applies only to names in `embargo_after_splits`.
+
+Use actual availability/decision timestamps and stable sample IDs from the dataset that the training pipeline really consumes. Without label metadata or row IDs, the corresponding checks remain NOT RUN; TradeGuard does not silently assume those checks passed. This audit still cannot prove that a training script used exactly this configured CSV or that model.fit received exactly the intended rows.
+
+### 5. Inspect ONNX and compare outputs
 
 ```bash
 python -m pip install -e ".[onnx]"
@@ -137,7 +191,7 @@ print(report.to_dict())
 
 The example input/output names and shapes are illustrative; inspect your own model and use its exact signature. TradeGuard does not guess feature order, scaling, candle shifts, or sequence construction.
 
-### 4. Estimate execution costs
+### 6. Estimate execution costs
 
 ```bash
 tradeguard simulate --side long \\
