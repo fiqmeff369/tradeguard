@@ -124,6 +124,82 @@ def _csv_metadata(path: Path) -> tuple[list[str], int]:
     return [str(column) for column in columns], row_count
 
 
+def _csv_split_identity_digests(
+    path: Path,
+    *,
+    split_column: str,
+    row_id_column: str,
+    split_values: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Recompute split row identities from the registered CSV using disk-backed counts."""
+    normalized = {str(name): str(value) for name, value in split_values.items()}
+    lookup = {value: name for name, value in normalized.items()}
+    counts = {name: 0 for name in normalized}
+    missing_ids = 0
+    unknown_labels: dict[str, int] = {}
+    total_rows = 0
+    with tempfile.TemporaryDirectory(prefix="tradeguard-csv-identity-") as temp_dir:
+        connection = sqlite3.connect(Path(temp_dir) / "identities.sqlite3")
+        try:
+            connection.execute(
+                "CREATE TABLE identities (split_name TEXT NOT NULL, row_id TEXT NOT NULL, "
+                "occurrences INTEGER NOT NULL, PRIMARY KEY(split_name, row_id))"
+            )
+            batch: list[tuple[str, str]] = []
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                fieldnames = reader.fieldnames or []
+                missing_columns = [
+                    column for column in (split_column, row_id_column)
+                    if column not in fieldnames
+                ]
+                if missing_columns:
+                    raise ValueError(
+                        f"CSV source is missing identity columns: {missing_columns}"
+                    )
+                for row in reader:
+                    total_rows += 1
+                    raw_label = row.get(split_column)
+                    split_name = lookup.get(str(raw_label)) if raw_label is not None else None
+                    if split_name is None:
+                        label = str(raw_label) if raw_label is not None else "<missing>"
+                        unknown_labels[label] = unknown_labels.get(label, 0) + 1
+                        continue
+                    row_id = row.get(row_id_column)
+                    if row_id is None or not row_id.strip():
+                        missing_ids += 1
+                        continue
+                    counts[split_name] += 1
+                    batch.append((split_name, row_id))
+                    if len(batch) >= 5000:
+                        connection.executemany(
+                            "INSERT INTO identities(split_name, row_id, occurrences) VALUES (?, ?, 1) "
+                            "ON CONFLICT(split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                            batch,
+                        )
+                        batch.clear()
+            if batch:
+                connection.executemany(
+                    "INSERT INTO identities(split_name, row_id, occurrences) VALUES (?, ?, 1) "
+                    "ON CONFLICT(split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                    batch,
+                )
+            connection.commit()
+            digests = {
+                name: _row_id_digest(connection, "source", name)
+                for name in normalized
+            }
+        finally:
+            connection.close()
+    return {
+        "row_count": total_rows,
+        "split_row_counts": counts,
+        "row_id_digests": digests,
+        "missing_row_ids": missing_ids,
+        "unmapped_split_labels": unknown_labels,
+    }
+
+
 def _git_revision(root: Path) -> str | None:
     """Read a local Git HEAD without invoking git or executing project code."""
     git_dir = root / ".git"
