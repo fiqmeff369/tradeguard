@@ -61,7 +61,7 @@ def _export_and_audit(tmp_path: Path):
         chunksize=2,
     )
     row_audit = audit_row_level_temporal_splits(
-        tmp_path, {"row_level_temporal_audit": config}, chunksize=2
+        tmp_path, {"row_level_temporal_audit": config}, chunksize=2, include_file_hash=True
     )
     manifest_audit = audit_dataset_manifest(
         tmp_path,
@@ -166,3 +166,33 @@ def test_manifest_audit_does_not_pass_without_row_level_audit(tmp_path: Path):
     )
 
     assert result["status"] == "NOT RUN"
+
+def test_manifest_binds_to_the_same_file_snapshot_seen_by_row_audit(tmp_path: Path):
+    dataset, config, _, row_audit, _ = _export_and_audit(tmp_path)
+    frame = pd.read_csv(dataset)
+    frame.loc[0, "close"] += 1.0
+    frame.to_csv(dataset, index=False)
+
+    # Re-export now-current bytes with unchanged row identities. The old row audit
+    # must not be allowed to pass merely because the split IDs still match.
+    export_dataset_manifest(
+        tmp_path,
+        dataset_csv=config["dataset_csv"],
+        manifest_json="artifacts/training_manifest.json",
+        timestamp_column=config["timestamp_column"],
+        split_column=config["split_column"],
+        split_values=config["split_values"],
+        row_id_column=config["row_id_column"],
+        pipeline_run_id="deepfusion-run-2026-12-22-002",
+    )
+    manifest_audit = audit_dataset_manifest(
+        tmp_path,
+        row_audit=row_audit,
+        row_config=config,
+        manifest_config={"manifest_json": "artifacts/training_manifest.json"},
+    )
+
+    assert manifest_audit["status"] == "FAIL"
+    assert manifest_audit["checks"]["dataset_sha256"] == "PASS"
+    assert manifest_audit["checks"]["row_audit_dataset_sha256"] == "FAIL"
+
