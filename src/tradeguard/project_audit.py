@@ -369,6 +369,18 @@ def run_quick_audit(
     run_id = str(uuid.uuid4())
     scan = scan_project(folder, max_files=max_files)
     root = Path(scan["project_path"])
+    dataset_format_options: dict[str, Any] = {}
+    audit_config_path = root / "tradeguard_audit.json"
+    if audit_config_path.is_file():
+        try:
+            preliminary_config = json.loads(audit_config_path.read_text(encoding="utf-8"))
+            if isinstance(preliminary_config, dict):
+                configured_options = preliminary_config.get("dataset_format_options", {})
+                if isinstance(configured_options, dict):
+                    dataset_format_options = configured_options
+        except (OSError, json.JSONDecodeError):
+            # The configuration is reported by the regular configuration audit below.
+            dataset_format_options = {}
     results: list[dict[str, Any]] = []
     inventory = {entry["path"]: entry for entry in scan["files"]}
     csv_count = 0
@@ -568,7 +580,15 @@ def run_quick_audit(
 
         elif path.suffix.lower() in (set(registered_dataset_extensions()) - {".csv"}):
             try:
-                source_info = inspect_dataset_file(path)
+                format_options = dataset_format_options.get(
+                    relative,
+                    dataset_format_options.get(path.name, {}),
+                )
+                if not isinstance(format_options, dict):
+                    raise ValueError(
+                        f"dataset_format_options for {relative!r} must be a JSON object."
+                    )
+                source_info = inspect_dataset_file(path, options=format_options)
                 add_result(
                     file=relative,
                     check="Dataset source-format inspection",
