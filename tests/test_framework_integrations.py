@@ -78,6 +78,46 @@ def test_lightning_adapter_records_trainer_fit(tmp_path, monkeypatch):
     assert trainer.call[1]["train_dataloaders"] == [1, 2]
 
 
+def test_lightning_adapter_does_not_misread_loader_count_as_sample_count(tmp_path, monkeypatch):
+    _prepare(tmp_path)
+    monkeypatch.setitem(sys.modules, "lightning", types.ModuleType("lightning"))
+
+    class SequentialSampler:
+        pass
+
+    class Loader:
+        def __init__(self):
+            self.dataset = ["a", "b"]
+            self.sampler = SequentialSampler()
+            self.drop_last = False
+
+        def __len__(self):
+            return 1  # one batch, not two samples
+
+    class Trainer:
+        def fit(self, model, **kwargs):
+            return "fit-result"
+
+    with TrainingRun(tmp_path) as run:
+        dataset_id = _register_training_split(run)
+        result = fit_lightning(
+            run,
+            Trainer(),
+            object(),
+            train_dataloaders=[Loader()],
+            dataset_id=dataset_id,
+            train_row_ids=["a", "b"],
+        )
+        assert result == "fit-result"
+
+    payload = __import__("json").loads(
+        (tmp_path / "artifacts/tradeguard_training_manifest.json").read_text()
+    )
+    fit = payload["fit_operations"][0]
+    assert fit["sample_count_status"] == "NOT_VERIFIABLE"
+    assert fit["membership_status"] == "PASS"
+
+
 def test_lightning_adapter_rejects_datamodule_and_loaders_together(tmp_path, monkeypatch):
     _prepare(tmp_path)
     monkeypatch.setitem(sys.modules, "lightning", types.ModuleType("lightning"))
