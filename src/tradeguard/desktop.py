@@ -13,7 +13,7 @@ import customtkinter as ctk
 from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
@@ -320,10 +320,26 @@ class TradeGuardDesktop(ctk.CTk):
 
     def _audit_worker(self, folder: Path) -> None:
         try:
-            audit = run_quick_audit(folder)
+            def on_progress(payload: dict[str, Any]) -> None:
+                self.after(0, lambda data=payload: self._update_audit_progress(data))
+
+            audit = run_quick_audit(folder, progress_callback=on_progress)
             self.after(0, lambda: self._audit_complete(audit))
         except Exception as exc:
             self.after(0, lambda error=str(exc): self._audit_failed(error))
+
+    def _update_audit_progress(self, payload: dict[str, Any]) -> None:
+        phase = payload.get("phase", "auditing")
+        completed = int(payload.get("completed", 0))
+        total = int(payload.get("total", 0))
+        current = payload.get("current_file")
+        if phase == "audit_complete":
+            label = "Finalizing report…"
+        elif current:
+            label = f"Auditing {completed + 1}/{total}: {current}"
+        else:
+            label = f"Preparing audit… {total} supported file(s)"
+        self.progress_label.configure(text=label)
 
     def _audit_complete(self, audit: dict[str, Any]) -> None:
         try:
@@ -538,11 +554,13 @@ class TradeGuardDesktop(ctk.CTk):
         )
         sections = [
             ("Automatic checks", [
-                "OHLCV structure: invalid candle ranges, missing/non-numeric values, duplicates and timestamp order.",
+                "OHLCV structure: chunked validation of candle ranges, missing/non-numeric values, exact duplicate timestamps and timestamp order.",
+                "Large CSV files: processed in bounded chunks; exact duplicate timestamp detection uses a temporary disk-backed index.",
                 "Common timeframe interval gaps: shown as warnings because market sessions may contain valid breaks.",
-                "MTF timestamp availability: identifies source timestamps later than a supplied decision timestamp.",
+                "MTF timestamp availability: chunked check for source timestamps later than a supplied decision timestamp.",
                 "ONNX validation: structural checker plus a bounded synthetic zero-input runtime smoke test when the model has supported static input shapes.",
-                "Dataset profiling: date coverage, OHLCV descriptive statistics, interval gaps, volume and spread percentiles when a spread column exists.",
+                "Dataset profiling: exact row counts, extrema and means; bounded deterministic samples for median and spread quantiles on large files.",
+                "Audit evidence: run ID, timestamps, runtime versions, source file sizes and modification times, configured limits, and per-check technical details.",
                 "Leakage checks: scans Python source for suspicious patterns and validates declared train/validation/test chronology plus purge gaps from tradeguard_audit.json. Neither proves the actual training pipeline is safe.",
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
@@ -550,6 +568,7 @@ class TradeGuardDesktop(ctk.CTk):
                 "Leakage source scanning is heuristic and cannot prove the absence of leakage; inspect flagged lines and validate time splits, labels, scalers and feature availability.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
                 "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
+                "File SHA-256 hashing is not computed by default; file evidence uses relative path, size and modification time.",
                 "PyTorch checkpoint architecture and weight validation is not automated in this release.",
             ]),
             ("Privacy", [
