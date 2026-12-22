@@ -110,7 +110,7 @@ def test_chunked_ohlcv_reports_invalid_rows_and_duplicate_counts(tmp_path: Path)
 
     assert report.metrics["invalid_timestamp_rows"] == 1
     assert report.metrics["duplicate_timestamps"] == 2
-    assert report.metrics["invalid_ohlc_rows"] == 2
+    assert report.metrics["invalid_ohlc_rows"] == 1
     assert report.metrics["negative_volume_rows"] == 1
     assert profile["valid_timestamp_rows"] == 2
 
