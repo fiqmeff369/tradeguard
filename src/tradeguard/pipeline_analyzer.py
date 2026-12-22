@@ -114,6 +114,7 @@ def _read_notebook_document(path: Path) -> tuple[str, list[dict[str, int]], dict
     source_parts: list[str] = []
     line_map: list[dict[str, int]] = []
     code_cells = 0
+    cell_parse_errors: list[dict[str, Any]] = []
     for cell_index, cell in enumerate(notebook["cells"]):
         if not isinstance(cell, dict) or cell.get("cell_type") != "code":
             continue
@@ -124,6 +125,22 @@ def _read_notebook_document(path: Path) -> tuple[str, list[dict[str, int]], dict
             source = str(source_value)
         safe = _magic_safe_source(source)
         lines = safe.splitlines(keepends=True)
+        try:
+            ast.parse(safe, filename=f"{path}:cell-{cell_index}")
+        except SyntaxError as exc:
+            cell_parse_errors.append({
+                "cell": cell_index,
+                "source_line": exc.lineno,
+                "offset": exc.offset,
+                "message": exc.msg,
+            })
+            # Keep physical line positions stable, but prevent one invalid cell
+            # from preventing AST analysis of subsequent independent cells.
+            safe = "".join(
+                "# TradeGuard skipped syntactically invalid notebook cell line\n"
+                for _ in (lines or [""])
+            )
+            lines = safe.splitlines(keepends=True)
         source_parts.append(f"# TradeGuard notebook cell {cell_index}\n")
         line_map.append({"cell": cell_index, "source_line": 0})
         for line_number, line in enumerate(lines, start=1):
@@ -134,7 +151,10 @@ def _read_notebook_document(path: Path) -> tuple[str, list[dict[str, int]], dict
             line_map.append({"cell": cell_index, "source_line": len(lines) + 1})
         code_cells += 1
     return "".join(source_parts), line_map, {
-        "readable": True, "size_bytes": len(raw), "code_cells": code_cells,
+        "readable": True,
+        "size_bytes": len(raw),
+        "code_cells": code_cells,
+        "cell_parse_errors": cell_parse_errors,
     }
 
 
@@ -619,6 +639,9 @@ def analyze_pipeline_project(
                 target_column=target_column,
             )
             report.update(metadata)
+            if metadata.get("cell_parse_errors"):
+                report["status"] = "WARNING"
+                report["parse_errors"] = metadata["cell_parse_errors"]
             documents.append(report)
             for finding in report.get("findings", []):
                 all_findings.append({"file": relative, **finding})
@@ -651,6 +674,9 @@ def analyze_pipeline_project(
         {"file": item["path"], **item["parse_error"]}
         for item in documents if item.get("parse_error")
     ]
+    for document in documents:
+        for cell_error in document.get("cell_parse_errors", []):
+            parse_errors.append({"file": document["path"], **cell_error})
     unreadable = sum(not item.get("readable", False) for item in documents)
     analyzed_count = sum(bool(item.get("readable")) and item.get("parse_error") is None for item in documents)
     return {
