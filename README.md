@@ -36,6 +36,15 @@ Install all optional dependencies:
 python -m pip install -e ".[all]"
 ```
 
+For Parquet, Feather and Arrow IPC dataset support in a Python environment:
+
+```bash
+python -m pip install -e ".[arrow]"
+```
+
+The native Windows Studio installer bundles PyArrow so those formats can be
+inspected without a separate Python setup.
+
 ## Native desktop app — TradeGuard Studio
 
 **Recommended for non-technical users:** TradeGuard Studio is packaged as a native Windows desktop application, in the same general download/install/launch flow used by tools such as Netron.
