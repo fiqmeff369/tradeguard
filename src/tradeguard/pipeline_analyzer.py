@@ -463,6 +463,15 @@ def _analyze_document(
 
 
 
+    if path.lower().endswith(".ipynb"):
+        for finding in findings:
+            location_line = finding.get("line")
+            if isinstance(location_line, int) and 0 < location_line <= len(line_map):
+                mapped = line_map[location_line - 1]
+                if "cell" in mapped:
+                    finding["cell"] = mapped["cell"]
+                    finding["cell_line"] = mapped.get("source_line")
+
     findings.sort(key=lambda item: (item.get("line", 0), item["rule"]))
     return {
         "path": path,
