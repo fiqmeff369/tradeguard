@@ -60,7 +60,7 @@ def test_quick_audit_passes_when_all_available_checks_pass(tmp_path: Path):
     result = run_quick_audit(tmp_path)
 
     assert result["overall_status"] == "PASS"
-    assert result["summary"]["PASS"] == 1
+    assert result["summary"]["PASS"] == 2
     assert result["summary"]["NOT RUN"] == 0
 
 
@@ -75,3 +75,54 @@ def test_quick_audit_flags_mtf_future_timestamp(tmp_path: Path):
     mtf = next(item for item in result["results"] if item["check"] == "MTF timestamp availability")
     assert mtf["status"] == "FAIL"
     assert "after the decision time" in mtf["summary"]
+
+
+def test_quick_audit_adds_dataset_profile_metrics(tmp_path: Path):
+    pd.DataFrame({
+        "Time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "Open": [100.0, 101.0],
+        "High": [102.0, 103.0],
+        "Low": [99.0, 100.0],
+        "Close": [101.0, 102.0],
+        "Volume": [10, 12],
+        "Spread": [0.2, 0.3],
+    }).to_csv(tmp_path / "XAUUSD_M1.csv", index=False)
+
+    result = run_quick_audit(tmp_path)
+    profile = next(item for item in result["results"] if item["check"] == "Dataset profile")
+    assert profile["status"] == "PASS"
+    assert profile["details"]["spread_stats"]["max"] == 0.3
+
+
+def test_quick_audit_marks_clean_source_scan_not_run(tmp_path: Path):
+    (tmp_path / "pipeline.py").write_text("features = frame[['open', 'close']]\n", encoding="utf-8")
+    result = run_quick_audit(tmp_path)
+    leakage = next(item for item in result["results"] if item["check"] == "Training pipeline leakage heuristics")
+    assert leakage["status"] == "NOT RUN"
+    assert result["overall_status"] == "REVIEW"
+
+
+def test_quick_audit_flags_suspicious_pipeline_patterns(tmp_path: Path):
+    (tmp_path / "pipeline.py").write_text("features = frame['close'].shift(-1)\n", encoding="utf-8")
+    result = run_quick_audit(tmp_path)
+    leakage = next(item for item in result["results"] if item["check"] == "Training pipeline leakage heuristics")
+    assert leakage["status"] == "WARNING"
+    assert leakage["details"]["findings"][0]["rule"] == "negative_shift"
+
+
+def test_quick_audit_runs_explicit_execution_config(tmp_path: Path):
+    import json
+
+    config = {
+        "execution_scenarios": [{
+            "name": "long example", "side": "long",
+            "entry_bid": 2000.0, "entry_ask": 2000.2,
+            "exit_bid": 2001.0, "exit_ask": 2001.2,
+            "lots": 0.01, "contract_size": 100,
+        }]
+    }
+    (tmp_path / "tradeguard_audit.json").write_text(json.dumps(config), encoding="utf-8")
+    result = run_quick_audit(tmp_path)
+    execution = next(item for item in result["results"] if item["check"] == "Execution scenario validation")
+    assert execution["status"] == "PASS"
+    assert execution["details"]["results"][0]["pnl"]["net_pnl"] > 0
