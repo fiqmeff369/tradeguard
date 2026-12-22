@@ -23,6 +23,7 @@ from tradeguard.execution_audit import audit_execution_scenarios
 from tradeguard.leakage import scan_python_project, validate_temporal_splits
 from tradeguard.pipeline_analyzer import analyze_pipeline_project
 from tradeguard.row_level_audit import audit_row_level_temporal_splits
+from tradeguard.dataset_manifest import audit_dataset_manifest
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.streaming import (
     DEFAULT_CHUNK_SIZE,
@@ -597,12 +598,25 @@ def run_quick_audit(
                     status=execution["status"], summary=execution["summary"],
                     details=execution, source_path=config_path,
                 )
+            row_audit = None
             if "row_level_temporal_audit" in config:
                 row_audit = audit_row_level_temporal_splits(root, config, chunksize=csv_chunksize)
                 add_result(
                     file=item["relative_path"], check="Actual row-level temporal integrity",
                     status=row_audit["status"], summary=row_audit["summary"],
                     details=row_audit, source_path=config_path,
+                )
+            if "dataset_manifest_audit" in config:
+                manifest_report = audit_dataset_manifest(
+                    root,
+                    row_audit=row_audit,
+                    row_config=config.get("row_level_temporal_audit"),
+                    manifest_config=config.get("dataset_manifest_audit"),
+                )
+                add_result(
+                    file=item["relative_path"], check="Training dataset manifest binding",
+                    status=manifest_report["status"], summary=manifest_report["summary"],
+                    details=manifest_report, source_path=config_path,
                 )
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             add_result(
