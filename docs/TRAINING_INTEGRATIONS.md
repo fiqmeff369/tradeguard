@@ -306,14 +306,16 @@ that call boundary, although TradeGuard cannot prove that an arbitrary loader
 implementation did not ignore its path argument. It also captures loaded-object
 type, length and shape metadata.
 
-For CSV datasets, record_partitions_from_frame() extracts sample IDs from the
-actual loaded frame and records the split-column contract. The reproducibility
-audit can then re-read the registered CSV with a disk-backed identity index and
-recompute each split's row-ID multiset digest and count. This fails when a
-partition's IDs do not match the source file, or when source split labels or
-sample IDs are missing. For Parquet, Arrow, database and custom formats, register
-the exact loader and provide the row IDs to the split hooks; source-level
-recomputation for those formats is not yet built in.
+For supported file formats, record_partitions_from_frame() extracts sample IDs
+from the actual loaded frame and records the split-column contract. The
+reproducibility audit then re-reads the registered source with its matching
+adapter and recomputes each split's row-ID multiset digest and count. The
+record_partitions_from_source() hook can instead stream the source once and
+capture all split identities using a temporary SQLite index. A mismatch between
+the source file and the recorded split IDs, unknown labels or missing IDs fails
+the audit. Formats without a registered adapter can still use explicit runtime
+split hooks, but the source identity check remains WARNING until an adapter is
+installed and registered.
 
 A split digest proves the order-independent multiset of IDs supplied to the
 split hook. A fit membership result is PASS only when exact fit IDs were
@@ -356,8 +358,8 @@ The manifest captures the local Git revision when available, and hashes the
 declared training entrypoint plus common project/dependency files when present.
 The audit re-hashes those files to detect later changes. It does not archive
 the complete source tree or guarantee that the code revision was the only code
-executed. Runtime package versions are recorded for the four supported
-frameworks; a full environment lock or container image is not embedded.
+executed. Runtime package versions are recorded for the supported framework adapters
+that are installed; a full environment lock or container image is not embedded.
 User-supplied seeds and configuration are recorded; the library does not reset
 global random generators. Model artifact hashes bind
 the manifest to the saved bytes but do not prove that the model is accurate or
