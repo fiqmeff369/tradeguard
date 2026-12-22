@@ -6,18 +6,23 @@ from tradeguard.onnx_tools import ComparisonReport, compare_outputs, inspect_onn
 from tradeguard.training import TrainingProvenanceError, TrainingRun, audit_training_manifest
 from tradeguard.dataset_formats import (
     DatasetFileInfo,
+    DatasetFormatAdapter,
     DatasetFormatError,
     available_dataset_formats,
+    get_dataset_format_adapter,
+    inspect_dataset_file,
+    iter_dataset_records,
     register_dataset_format_adapter,
 )
 
 __all__ = [
     "ComparisonReport", "DataValidationReport", "ExecutionConfig", "Quote",
     "RoundTripResult", "TrainingProvenanceError", "TrainingRun",
-    "DatasetFileInfo", "DatasetFormatError",
+    "DatasetFileInfo", "DatasetFormatAdapter", "DatasetFormatError",
     "compare_outputs", "inspect_onnx", "run_onnx", "simulate_round_trip",
-    "audit_training_manifest", "available_dataset_formats",
-    "register_dataset_format_adapter", "validate_mtf_alignment", "validate_ohlcv",
+    "audit_training_manifest", "available_dataset_formats", "get_dataset_format_adapter",
+    "inspect_dataset_file", "iter_dataset_records", "register_dataset_format_adapter",
+    "validate_mtf_alignment", "validate_ohlcv",
 ]
 
 __version__ = "0.8.0"
