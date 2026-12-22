@@ -78,6 +78,18 @@ def test_audit_training_manifest_detects_dataset_byte_change(tmp_path):
     report = audit_training_manifest(tmp_path)
     assert report["status"] == "FAIL"
     assert report["checks"]["dataset_data/rows.csv_sha256"] == "FAIL"
+    assert report["checks"]["dataset_data/rows.csv_source_split_identity"] == "PASS"
+
+
+def test_audit_training_manifest_detects_split_sample_substitution(tmp_path):
+    _create_complete_run(tmp_path)
+    (tmp_path / "data" / "rows.csv").write_text(
+        "sample_id,split,value\nx,train,1\nb,train,2\nc,validation,3\n",
+        encoding="utf-8",
+    )
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "FAIL"
+    assert report["checks"]["dataset_data/rows.csv_source_split_identity"] == "FAIL"
 
 
 def test_audit_training_manifest_detects_model_artifact_change(tmp_path):
