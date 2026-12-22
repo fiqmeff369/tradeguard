@@ -120,7 +120,9 @@ Supported suffixes are .csv, .jsonl, .ndjson, .parquet, .pq, .feather,
 .arrow and .ipc. Metadata inspection records row count and columns. Source split
 audits stream selected identity columns in batches and use a temporary SQLite
 index for exact duplicate-aware row-ID digests; they do not need to materialize
-the entire dataset in memory.
+the entire dataset in memory for CSV, JSONL/NDJSON, Parquet, and Arrow IPC.
+Feather V2/IPC is read in record batches; Feather V1 may require PyArrow's
+table reader fallback, which can materialize that file in memory.
 
 A file registered by the actual training pipeline can capture split IDs
 directly:
