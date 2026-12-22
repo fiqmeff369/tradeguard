@@ -141,3 +141,47 @@ def test_chunked_mtf_detects_future_timestamps_across_chunks(tmp_path: Path):
     assert report.metrics["future_timestamp_violations"] == 1
     assert report.metrics["invalid_timestamps_m15_available_at"] == 1
     assert len(report.errors) == 2
+
+
+def test_chunked_ohlcv_rejects_infinite_numeric_values(tmp_path: Path):
+    path = tmp_path / "non_finite.csv"
+    pd.DataFrame({
+        "time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "open": [10.0, float("inf")],
+        "high": [12.0, 13.0],
+        "low": [9.0, 10.0],
+        "close": [11.0, 12.0],
+        "volume": [1, 2],
+    }).to_csv(path, index=False)
+
+    report, profile = audit_ohlcv_csv(
+        path,
+        timestamp_col="time",
+        open_col="open",
+        high_col="high",
+        low_col="low",
+        close_col="close",
+        volume_col="volume",
+        chunksize=1,
+    )
+
+    assert report.metrics["rows_with_invalid_numeric_values"] == 1
+    assert profile["open_stats"]["max"] == 10.0
+
+
+def test_chunked_ohlcv_fails_empty_market_data_file(tmp_path: Path):
+    path = tmp_path / "empty.csv"
+    pd.DataFrame(columns=["time", "open", "high", "low", "close", "volume"]).to_csv(path, index=False)
+
+    report, profile = audit_ohlcv_csv(
+        path,
+        timestamp_col="time",
+        open_col="open",
+        high_col="high",
+        low_col="low",
+        close_col="close",
+        volume_col="volume",
+    )
+
+    assert "CSV contains no data rows" in report.errors
+    assert profile["rows"] == 0
