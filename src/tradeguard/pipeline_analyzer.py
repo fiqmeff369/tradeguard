@@ -362,7 +362,7 @@ class _PipelineVisitor(ast.NodeVisitor):
                     "negative_shift",
                     "A negative shift moves later observations into the current row; confirm it is label-only and never an input feature.",
                     node,
-                    ast.get_source_segment("", node) or dotted,
+                    dotted,
                 )
             if method == "rolling":
                 centered = any(
