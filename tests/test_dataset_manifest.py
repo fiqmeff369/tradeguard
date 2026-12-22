@@ -55,7 +55,7 @@ def _export_and_audit(tmp_path: Path):
         split_column=config["split_column"],
         split_values=config["split_values"],
         row_id_column=config["row_id_column"],
-        pipeline_run_id="deepfusion-run-2026-12-22-001",
+        pipeline_run_id="generic-run-2026-12-22-001",
         training_entrypoint="train.py",
         model_artifacts=["artifacts/model.onnx"],
         chunksize=2,
@@ -81,7 +81,7 @@ def test_exported_manifest_binds_exact_dataset_hash_counts_and_row_ids(tmp_path:
     assert manifest_audit["checks"]["dataset_sha256"] == "PASS"
     assert manifest_audit["checks"]["split_row_counts"] == "PASS"
     assert manifest_audit["checks"]["row_identity_digests"] == "PASS"
-    assert manifest_audit["pipeline_run_id"] == "deepfusion-run-2026-12-22-001"
+    assert manifest_audit["pipeline_run_id"] == "generic-run-2026-12-22-001"
 
 
 def test_manifest_detects_dataset_byte_change_even_when_row_assignments_match(tmp_path: Path):
@@ -185,7 +185,7 @@ def test_manifest_binds_to_the_same_file_snapshot_seen_by_row_audit(tmp_path: Pa
         split_column=config["split_column"],
         split_values=config["split_values"],
         row_id_column=config["row_id_column"],
-        pipeline_run_id="deepfusion-run-2026-12-22-002",
+        pipeline_run_id="generic-run-2026-12-22-002",
     )
     manifest_audit = audit_dataset_manifest(
         tmp_path,
