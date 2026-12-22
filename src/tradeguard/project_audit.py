@@ -600,7 +600,12 @@ def run_quick_audit(
                 )
             row_audit = None
             if "row_level_temporal_audit" in config:
-                row_audit = audit_row_level_temporal_splits(root, config, chunksize=csv_chunksize)
+                row_audit = audit_row_level_temporal_splits(
+                    root,
+                    config,
+                    chunksize=csv_chunksize,
+                    include_file_hash="dataset_manifest_audit" in config,
+                )
                 add_result(
                     file=item["relative_path"], check="Actual row-level temporal integrity",
                     status=row_audit["status"], summary=row_audit["summary"],
