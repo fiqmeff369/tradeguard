@@ -1,0 +1,663 @@
+"""Framework-neutral, runtime training provenance and reproducibility manifests.
+
+TradeGuard records evidence only at explicit instrumentation points. It does not
+monkey-patch frameworks or claim to discover arbitrary files loaded by a process.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.metadata
+import json
+import os
+import platform
+import sqlite3
+import sys
+import tempfile
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+TRAINING_MANIFEST_SCHEMA = "tradeguard.training-run-manifest"
+TRAINING_MANIFEST_VERSION = 1
+ROW_ID_DIGEST_ALGORITHM = (
+    "sha256(sorted rows; uint64-BE ID byte length + UTF-8 ID + uint64-BE occurrence count)"
+)
+_HASH_CHUNK_SIZE = 4 * 1024 * 1024
+_KNOWN_FRAMEWORK_DISTRIBUTIONS = {
+    "pytorch": "torch",
+    "tensorflow": "tensorflow",
+    "scikit-learn": "scikit-learn",
+    "xgboost": "xgboost",
+}
+
+
+class TrainingProvenanceError(RuntimeError):
+    """Raised when provenance evidence is incomplete or internally inconsistent."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json_safe(value: Any, *, depth: int = 0) -> Any:
+    """Convert user metadata to bounded JSON-compatible values."""
+    if depth > 8:
+        return repr(value)[:500]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Path):
+        return value.as_posix()
+    if isinstance(value, Mapping):
+        return {
+            str(key)[:200]: _json_safe(item, depth=depth + 1)
+            for key, item in list(value.items())[:500]
+        }
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item, depth=depth + 1) for item in list(value)[:500]]
+    scalar = getattr(value, "item", None)
+    if callable(scalar):
+        try:
+            return _json_safe(scalar(), depth=depth + 1)
+        except Exception:
+            pass
+    return repr(value)[:500]
+
+
+def _safe_project_path(root: Path, value: str | Path, *, must_exist: bool) -> Path:
+    if not isinstance(value, (str, Path)) or not str(value).strip():
+        raise ValueError("A non-empty project-relative path is required")
+    candidate = (root / value).expanduser().resolve()
+    try:
+        candidate.relative_to(root.resolve())
+    except ValueError as exc:
+        raise ValueError("Training manifest paths must remain inside the project folder") from exc
+    if must_exist and not candidate.is_file():
+        raise FileNotFoundError(f"Project file does not exist: {value}")
+    return candidate
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(_HASH_CHUNK_SIZE), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _file_snapshot(path: Path) -> dict[str, Any]:
+    before = path.stat()
+    digest = _sha256_file(path)
+    after = path.stat()
+    stable = (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns)
+    if not stable:
+        raise TrainingProvenanceError(f"File changed while hashing: {path.name}")
+    return {
+        "sha256": digest,
+        "size_bytes": int(after.st_size),
+        "mtime_ns": int(after.st_mtime_ns),
+        "snapshot_stable": True,
+    }
+
+
+def _csv_metadata(path: Path) -> tuple[list[str], int]:
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.reader(handle)
+        try:
+            columns = next(reader)
+        except StopIteration:
+            raise ValueError(f"CSV dataset is empty: {path.name}") from None
+        row_count = sum(1 for _ in reader)
+    return [str(column) for column in columns], row_count
+
+
+def _git_revision(root: Path) -> str | None:
+    """Read a local Git HEAD without invoking git or executing project code."""
+    git_dir = root / ".git"
+    if not git_dir.is_dir():
+        return None
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if head.startswith("ref: "):
+            ref = head[5:]
+            ref_path = git_dir / ref
+            if ref_path.is_file():
+                return ref_path.read_text(encoding="utf-8").strip() or None
+            packed = git_dir / "packed-refs"
+            if packed.is_file():
+                for line in packed.read_text(encoding="utf-8").splitlines():
+                    if line and not line.startswith(("#", "^")):
+                        sha, name = line.split(" ", 1)
+                        if name == ref:
+                            return sha
+            return None
+        return head or None
+    except (OSError, ValueError):
+        return None
+
+
+def _runtime_info() -> dict[str, Any]:
+    package_versions: dict[str, str] = {}
+    for framework, distribution in _KNOWN_FRAMEWORK_DISTRIBUTIONS.items():
+        try:
+            package_versions[framework] = importlib.metadata.version(distribution)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return {
+        "python_version": platform.python_version(),
+        "python_implementation": platform.python_implementation(),
+        "platform": platform.platform(),
+        "executable": Path(sys.executable).name,
+        "framework_versions": package_versions,
+    }
+
+
+def _object_type(value: Any) -> str:
+    cls = type(value)
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _row_id_digest(connection: sqlite3.Connection, dataset_id: str, split_name: str) -> str:
+    digest = hashlib.sha256()
+    cursor = connection.execute(
+        "SELECT row_id, occurrences FROM row_identity "
+        "WHERE dataset_id = ? AND split_name = ? ORDER BY row_id",
+        (dataset_id, split_name),
+    )
+    for row_id, occurrences in cursor:
+        encoded = str(row_id).encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        digest.update(int(occurrences).to_bytes(8, "big"))
+    return digest.hexdigest()
+
+
+def _consume_row_ids(row_ids: Iterable[Any], add_batch: Any) -> tuple[int, int]:
+    """Stream row identities into a caller-owned SQLite aggregation table."""
+    total = 0
+    batch: list[tuple[str]] = []
+    for value in row_ids:
+        if value is None:
+            raise ValueError("Row identities cannot contain null values")
+        if isinstance(value, float) and value != value:
+            raise ValueError("Row identities cannot contain NaN values")
+        batch.append((str(value),))
+        total += 1
+        if len(batch) >= 5000:
+            add_batch(batch)
+            batch.clear()
+    if batch:
+        add_batch(batch)
+    return total, total
+
+
+class TrainingRun:
+    """Collect dataset, split, preprocessing, training and artifact evidence.
+
+    Use as a context manager so a success or failure manifest is written:
+        with TrainingRun(project_root, config=...) as run:
+            dataset_id = run.register_dataset("data/train.csv")
+            run.record_split(dataset_id, "train", train_ids)
+            ...
+            run.record_model_artifact("artifacts/model.onnx")
+    """
+
+    def __init__(
+        self,
+        project_root: str | Path,
+        *,
+        manifest_path: str = "artifacts/tradeguard_training_manifest.json",
+        run_id: str | None = None,
+        framework: str | None = None,
+        training_entrypoint: str | None = None,
+        config: Mapping[str, Any] | None = None,
+        seed: int | Mapping[str, int] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> None:
+        self.project_root = Path(project_root).expanduser().resolve()
+        if not self.project_root.is_dir():
+            raise ValueError(f"Project folder does not exist: {self.project_root}")
+        self.manifest_path = _safe_project_path(
+            self.project_root, manifest_path, must_exist=False
+        )
+        if self.manifest_path == self.project_root:
+            raise ValueError("Manifest path must identify a file")
+        self.run_id = str(run_id or uuid.uuid4().hex)
+        if not self.run_id.strip():
+            raise ValueError("run_id cannot be empty")
+        self.framework = framework
+        self.training_entrypoint = training_entrypoint
+        self.config = _json_safe(config or {})
+        self.seed = _json_safe(seed)
+        self.metadata = _json_safe(metadata or {})
+        self.started_at_utc = _utc_now()
+        self.finished_at_utc: str | None = None
+        self.status = "RUNNING"
+        self.datasets: dict[str, dict[str, Any]] = {}
+        self.splits: list[dict[str, Any]] = []
+        self.preprocessing: list[dict[str, Any]] = []
+        self.transforms: list[dict[str, Any]] = []
+        self.fit_operations: list[dict[str, Any]] = []
+        self.model_artifacts: list[dict[str, Any]] = []
+        self.feature_schema: dict[str, Any] | None = None
+        self.events: list[dict[str, Any]] = []
+        self._temp_dir = tempfile.TemporaryDirectory(prefix="tradeguard-run-")
+        self._connection = sqlite3.connect(
+            Path(self._temp_dir.name) / "row-identities.sqlite3"
+        )
+        self._connection.execute(
+            "CREATE TABLE row_identity ("
+            "dataset_id TEXT NOT NULL, split_name TEXT NOT NULL, "
+            "row_id TEXT NOT NULL, occurrences INTEGER NOT NULL, "
+            "PRIMARY KEY(dataset_id, split_name, row_id))"
+        )
+        self._connection.commit()
+        self._closed = False
+        self.record_event("run_created", framework=framework, run_id=self.run_id)
+
+    def __enter__(self) -> "TrainingRun":
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> bool:
+        self.status = "FAILED" if exc_type is not None else "COMPLETED"
+        self.finished_at_utc = _utc_now()
+        self.record_event(
+            "run_finished",
+            status=self.status,
+            exception_type=exc_type.__name__ if exc_type else None,
+            exception_message=str(exc)[:1000] if exc else None,
+        )
+        write_error: Exception | None = None
+        try:
+            self.write_manifest()
+        except Exception as error:  # Preserve the training exception if one is active.
+            write_error = error
+        finally:
+            self._connection.close()
+            self._temp_dir.cleanup()
+            self._closed = True
+        if write_error is not None and exc_type is None:
+            raise write_error
+        return False
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise TrainingProvenanceError("This TrainingRun has already been finalized")
+
+    def _require_dataset(self, dataset_id: str) -> dict[str, Any]:
+        try:
+            return self.datasets[dataset_id]
+        except KeyError:
+            raise KeyError(f"Dataset is not registered in this run: {dataset_id}") from None
+
+    def record_event(self, event_type: str, **payload: Any) -> None:
+        self._ensure_open()
+        self.events.append({
+            "timestamp_utc": _utc_now(),
+            "event_type": str(event_type),
+            "payload": _json_safe(payload),
+        })
+
+    def register_dataset(
+        self,
+        path: str | Path,
+        *,
+        dataset_id: str | None = None,
+        role: str = "training",
+        format: str | None = None,
+        row_count: int | None = None,
+        columns: Sequence[str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> str:
+        """Hash a dataset file at the point the training pipeline registers it."""
+        self._ensure_open()
+        source = _safe_project_path(self.project_root, path, must_exist=True)
+        relative = source.relative_to(self.project_root).as_posix()
+        identity = str(dataset_id or relative)
+        if not identity.strip() or identity in self.datasets:
+            raise ValueError(f"dataset_id must be unique and non-empty: {identity!r}")
+        detected_format = str(format or source.suffix.lstrip(".") or "unknown").lower()
+        snapshot = _file_snapshot(source)
+        detected_columns = list(columns) if columns is not None else None
+        detected_rows = row_count
+        if detected_format == "csv" and (detected_columns is None or detected_rows is None):
+            csv_columns, csv_rows = _csv_metadata(source)
+            detected_columns = detected_columns or csv_columns
+            detected_rows = csv_rows if detected_rows is None else detected_rows
+        if detected_rows is not None and int(detected_rows) < 0:
+            raise ValueError("row_count cannot be negative")
+        self.datasets[identity] = {
+            "dataset_id": identity,
+            "path": relative,
+            "role": str(role),
+            "format": detected_format,
+            "sha256": snapshot["sha256"],
+            "size_bytes": snapshot["size_bytes"],
+            "snapshot_stable": snapshot["snapshot_stable"],
+            "row_count": int(detected_rows) if detected_rows is not None else None,
+            "columns": [str(item) for item in detected_columns] if detected_columns is not None else None,
+            "metadata": _json_safe(metadata or {}),
+            "registered_at_utc": _utc_now(),
+        }
+        self.record_event(
+            "dataset_registered",
+            dataset_id=identity,
+            path=relative,
+            sha256=snapshot["sha256"],
+            size_bytes=snapshot["size_bytes"],
+        )
+        return identity
+
+    def record_split(
+        self,
+        dataset_id: str,
+        split_name: str,
+        row_ids: Iterable[Any],
+    ) -> dict[str, Any]:
+        """Record exact sample IDs emitted by a pipeline split operation."""
+        self._ensure_open()
+        self._require_dataset(dataset_id)
+        name = str(split_name).strip()
+        if not name:
+            raise ValueError("split_name cannot be empty")
+        if any(s["dataset_id"] == dataset_id and s["split_name"] == name for s in self.splits):
+            raise ValueError(f"Split already recorded: {dataset_id}/{name}")
+        self._connection.execute("CREATE TEMP TABLE IF NOT EXISTS incoming_ids (row_id TEXT PRIMARY KEY, occurrences INTEGER NOT NULL)")
+        self._connection.execute("DELETE FROM incoming_ids")
+
+        def add_batch(batch: list[tuple[str]]) -> None:
+            self._connection.executemany(
+                "INSERT INTO incoming_ids(row_id, occurrences) VALUES (?, 1) "
+                "ON CONFLICT(row_id) DO UPDATE SET occurrences = occurrences + 1",
+                batch,
+            )
+
+        total, _ = _consume_row_ids(row_ids, add_batch)
+        if total == 0:
+            raise ValueError(f"Cannot record an empty split: {name}")
+        overlaps = [
+            row[0] for row in self._connection.execute(
+                "SELECT incoming.row_id FROM incoming_ids incoming "
+                "JOIN row_identity known ON known.dataset_id = ? "
+                "AND known.row_id = incoming.row_id AND known.split_name <> ? "
+                "LIMIT 20",
+                (dataset_id, name),
+            )
+        ]
+        self._connection.execute(
+            "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
+            "SELECT ?, ?, row_id, occurrences FROM incoming_ids",
+            (dataset_id, name),
+        )
+        self._connection.commit()
+        digest = _row_id_digest(self._connection, dataset_id, name)
+        unique_count = int(self._connection.execute(
+            "SELECT COUNT(*) FROM row_identity WHERE dataset_id = ? AND split_name = ?",
+            (dataset_id, name),
+        ).fetchone()[0])
+        result = {
+            "dataset_id": dataset_id,
+            "split_name": name,
+            "row_count": int(total),
+            "unique_row_id_count": unique_count,
+            "duplicate_row_id_count": int(total - unique_count),
+            "row_id_digest": digest,
+            "row_id_digest_algorithm": ROW_ID_DIGEST_ALGORITHM,
+            "overlap_with_other_splits": overlaps,
+            "status": "WARNING" if overlaps else "RECORDED",
+        }
+        self.splits.append(result)
+        self.record_event("split_recorded", **result)
+        return dict(result)
+
+    def record_fit_operation(
+        self,
+        operation_name: str,
+        *,
+        dataset_id: str,
+        row_ids: Iterable[Any] | None,
+        expected_split: str = "train",
+        stage: str = "preprocessing",
+        framework: str | None = None,
+        library: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Record exact rows passed to fit/transformer.fit and compare to a split."""
+        self._ensure_open()
+        self._require_dataset(dataset_id)
+        record: dict[str, Any] = {
+            "operation_name": str(operation_name),
+            "dataset_id": dataset_id,
+            "expected_split": str(expected_split) if expected_split else None,
+            "stage": str(stage),
+            "framework": framework or self.framework,
+            "library": library,
+            "parameters": _json_safe(parameters or {}),
+            "fit_row_count": None,
+            "fit_unique_row_id_count": None,
+            "fit_row_id_digest": None,
+            "membership_status": "NOT_VERIFIABLE",
+            "membership_detail": "Exact fit row IDs were not supplied.",
+            "recorded_at_utc": _utc_now(),
+        }
+        if row_ids is not None:
+            self._connection.execute(
+                "CREATE TEMP TABLE IF NOT EXISTS fit_ids (row_id TEXT PRIMARY KEY, occurrences INTEGER NOT NULL)"
+            )
+            self._connection.execute("DELETE FROM fit_ids")
+
+            def add_batch(batch: list[tuple[str]]) -> None:
+                self._connection.executemany(
+                    "INSERT INTO fit_ids(row_id, occurrences) VALUES (?, 1) "
+                    "ON CONFLICT(row_id) DO UPDATE SET occurrences = occurrences + 1",
+                    batch,
+                )
+
+            total, _ = _consume_row_ids(row_ids, add_batch)
+            unique_count = int(self._connection.execute("SELECT COUNT(*) FROM fit_ids").fetchone()[0])
+            digest = hashlib.sha256()
+            for row_id, occurrences in self._connection.execute(
+                "SELECT row_id, occurrences FROM fit_ids ORDER BY row_id"
+            ):
+                encoded = str(row_id).encode("utf-8")
+                digest.update(len(encoded).to_bytes(8, "big"))
+                digest.update(encoded)
+                digest.update(int(occurrences).to_bytes(8, "big"))
+            record.update({
+                "fit_row_count": int(total),
+                "fit_unique_row_id_count": unique_count,
+                "fit_row_id_digest": digest.hexdigest(),
+            })
+            if total == 0:
+                record["membership_status"] = "FAIL"
+                record["membership_detail"] = "The fit operation received an empty row-ID collection."
+            elif expected_split and any(
+                s["dataset_id"] == dataset_id and s["split_name"] == str(expected_split)
+                for s in self.splits
+            ):
+                missing = self._connection.execute(
+                    "SELECT fit.row_id, fit.occurrences, COALESCE(source.occurrences, 0) "
+                    "FROM fit_ids fit LEFT JOIN row_identity source "
+                    "ON source.dataset_id = ? AND source.split_name = ? AND source.row_id = fit.row_id "
+                    "WHERE source.row_id IS NULL OR fit.occurrences > source.occurrences LIMIT 1",
+                    (dataset_id, str(expected_split)),
+                ).fetchone()
+                if missing is None:
+                    record["membership_status"] = "PASS"
+                    record["membership_detail"] = (
+                        f"Every fit row ID is contained in the registered {expected_split!r} split."
+                    )
+                else:
+                    record["membership_status"] = "FAIL"
+                    record["membership_detail"] = (
+                        f"Fit row ID {missing[0]!r} is absent from or over-repeated relative to "
+                        f"the registered {expected_split!r} split."
+                    )
+            else:
+                record["membership_detail"] = (
+                    f"No exact {expected_split!r} split identities were registered for this dataset."
+                )
+        target = self.preprocessing if stage == "preprocessing" else self.fit_operations
+        target.append(record)
+        self.record_event("fit_operation_recorded", **record)
+        return dict(record)
+
+    def record_preprocessing_fit(
+        self,
+        transformer_name: str,
+        *,
+        dataset_id: str,
+        fit_row_ids: Iterable[Any] | None,
+        split_name: str = "train",
+        library: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return self.record_fit_operation(
+            transformer_name,
+            dataset_id=dataset_id,
+            row_ids=fit_row_ids,
+            expected_split=split_name,
+            stage="preprocessing",
+            library=library,
+            parameters=parameters,
+        )
+
+    def record_transform(
+        self,
+        operation: str,
+        *,
+        input_dataset_ids: Sequence[str],
+        output_dataset_id: str | None = None,
+        library: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_open()
+        for dataset_id in input_dataset_ids:
+            self._require_dataset(dataset_id)
+        if output_dataset_id is not None:
+            self._require_dataset(output_dataset_id)
+        record = {
+            "operation": str(operation),
+            "input_dataset_ids": list(input_dataset_ids),
+            "output_dataset_id": output_dataset_id,
+            "library": library,
+            "parameters": _json_safe(parameters or {}),
+            "metadata": _json_safe(metadata or {}),
+            "recorded_at_utc": _utc_now(),
+        }
+        self.transforms.append(record)
+        self.record_event("transformation_recorded", **record)
+        return dict(record)
+
+    def record_feature_schema(
+        self,
+        feature_names: Sequence[str],
+        *,
+        dtypes: Mapping[str, str] | None = None,
+        target_columns: Sequence[str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_open()
+        features = [str(name) for name in feature_names]
+        if len(features) != len(set(features)):
+            raise ValueError("Feature names must be unique and ordered")
+        record = {
+            "feature_names": features,
+            "dtypes": _json_safe(dtypes or {}),
+            "target_columns": [str(name) for name in (target_columns or [])],
+            "metadata": _json_safe(metadata or {}),
+            "recorded_at_utc": _utc_now(),
+        }
+        self.feature_schema = record
+        self.record_event("feature_schema_recorded", feature_count=len(features))
+        return dict(record)
+
+    def record_model_artifact(
+        self,
+        path: str | Path,
+        *,
+        name: str | None = None,
+        format: str | None = None,
+        framework: str | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_open()
+        artifact = _safe_project_path(self.project_root, path, must_exist=True)
+        relative = artifact.relative_to(self.project_root).as_posix()
+        snapshot = _file_snapshot(artifact)
+        record = {
+            "name": name or artifact.name,
+            "path": relative,
+            "format": str(format or artifact.suffix.lstrip(".") or "unknown").lower(),
+            "sha256": snapshot["sha256"],
+            "size_bytes": snapshot["size_bytes"],
+            "snapshot_stable": snapshot["snapshot_stable"],
+            "framework": framework or self.framework,
+            "metadata": _json_safe(metadata or {}),
+            "recorded_at_utc": _utc_now(),
+        }
+        self.model_artifacts.append(record)
+        self.record_event("model_artifact_recorded", **record)
+        return dict(record)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": TRAINING_MANIFEST_SCHEMA,
+            "schema_version": TRAINING_MANIFEST_VERSION,
+            "run": {
+                "run_id": self.run_id,
+                "status": self.status,
+                "framework": self.framework,
+                "training_entrypoint": self.training_entrypoint,
+                "started_at_utc": self.started_at_utc,
+                "finished_at_utc": self.finished_at_utc,
+                "code_revision": _git_revision(self.project_root),
+                "runtime": _runtime_info(),
+                "seed": self.seed,
+                "config": self.config,
+                "metadata": self.metadata,
+            },
+            "datasets": list(self.datasets.values()),
+            "splits": list(self.splits),
+            "preprocessing": list(self.preprocessing),
+            "transformations": list(self.transforms),
+            "fit_operations": list(self.fit_operations),
+            "feature_schema": self.feature_schema,
+            "model_artifacts": list(self.model_artifacts),
+            "events": list(self.events),
+            "evidence_boundaries": [
+                "Evidence is captured only at explicit TradeGuard instrumentation calls.",
+                "A dataset hash proves the bytes of the registered file, not that an uninstrumented loader consumed it.",
+                "Split and fit membership is verifiable only when exact sample IDs are supplied.",
+                "Framework wrappers observe the call routed through the wrapper; custom or bypassed code is outside its scope.",
+                "A manifest is provenance evidence, not a proof of model correctness, absence of leakage, or profitability.",
+            ],
+        }
+
+    def write_manifest(self) -> Path:
+        """Atomically write the current run manifest inside the project folder."""
+        self._ensure_open()
+        self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self.manifest_path.parent,
+                prefix=f".{self.manifest_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                json.dump(self.to_dict(), handle, indent=2, sort_keys=True)
+                handle.write("\n")
+            os.replace(temporary, self.manifest_path)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+        return self.manifest_path
