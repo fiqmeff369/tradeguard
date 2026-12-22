@@ -198,23 +198,25 @@ class SQLiteDatasetAdapter:
     def inspect(
         self, path: Path, *, options: Mapping[str, Any] | None = None
     ) -> DatasetFileInfo:
+        connection = self._connect(path)
         try:
-            with self._connect(path) as connection:
-                table = self._table(connection, options)
-                quoted = self._quote_identifier(table)
-                columns = tuple(
-                    row[1]
-                    for row in connection.execute(f"PRAGMA table_info({quoted})")
+            table = self._table(connection, options)
+            quoted = self._quote_identifier(table)
+            columns = tuple(
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({quoted})")
+            )
+            if not columns:
+                raise DatasetFormatError(
+                    f"SQLite table/view {table!r} has no inspectable columns."
                 )
-                if not columns:
-                    raise DatasetFormatError(
-                        f"SQLite table/view {table!r} has no inspectable columns."
-                    )
-                row_count = int(
-                    connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
-                )
+            row_count = int(
+                connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+            )
         except sqlite3.Error as exc:
             raise DatasetFormatError(f"Could not inspect SQLite source: {exc}") from exc
+        finally:
+            connection.close()
         return DatasetFileInfo(self.format_name, columns, row_count)
 
     def iter_records(
@@ -228,34 +230,36 @@ class SQLiteDatasetAdapter:
         batch_size = int(opts.get("batch_size", 8192))
         if batch_size < 1 or batch_size > 1_000_000:
             raise ValueError("SQLite batch_size must be between 1 and 1,000,000")
+        connection = self._connect(path)
         try:
-            with self._connect(path) as connection:
-                table = self._table(connection, opts)
-                quoted_table = self._quote_identifier(table)
-                available = tuple(
-                    row[1]
-                    for row in connection.execute(f"PRAGMA table_info({quoted_table})")
+            table = self._table(connection, opts)
+            quoted_table = self._quote_identifier(table)
+            available = tuple(
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({quoted_table})")
+            )
+            selected = tuple(columns) if columns is not None else available
+            missing = [column for column in selected if column not in available]
+            if missing:
+                raise DatasetFormatError(
+                    f"SQLite table {table!r} is missing requested columns: {missing}"
                 )
-                selected = tuple(columns) if columns is not None else available
-                missing = [column for column in selected if column not in available]
-                if missing:
-                    raise DatasetFormatError(
-                        f"SQLite table {table!r} is missing requested columns: {missing}"
-                    )
-                if not selected:
-                    raise DatasetFormatError("SQLite source has no selected columns.")
-                projection = ", ".join(self._quote_identifier(item) for item in selected)
-                cursor = connection.execute(
-                    f"SELECT {projection} FROM {quoted_table}"
-                )
-                while True:
-                    rows = cursor.fetchmany(batch_size)
-                    if not rows:
-                        break
-                    for row in rows:
-                        yield dict(zip(selected, row))
+            if not selected:
+                raise DatasetFormatError("SQLite source has no selected columns.")
+            projection = ", ".join(self._quote_identifier(item) for item in selected)
+            cursor = connection.execute(
+                f"SELECT {projection} FROM {quoted_table}"
+            )
+            while True:
+                rows = cursor.fetchmany(batch_size)
+                if not rows:
+                    break
+                for row in rows:
+                    yield dict(zip(selected, row))
         except sqlite3.Error as exc:
             raise DatasetFormatError(f"Could not stream SQLite source: {exc}") from exc
+        finally:
+            connection.close()
 
 
 class HDF5DatasetAdapter:
