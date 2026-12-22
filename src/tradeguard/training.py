@@ -805,8 +805,11 @@ class TrainingRun:
             "row_id_column": row_id_column,
             "split_column": split_column,
             "split_values": {name: str(value) for name, value in normalized.items()},
+            "format": dataset.get("format"),
+            "format_options": dataset.get("format_options", {}),
             "source_verification": (
-                "csv" if dataset.get("format") == "csv" else "not_available_for_format"
+                "adapter" if dataset.get("format_adapter_status") == "INSPECTED"
+                else "not_available_for_format"
             ),
         }
         self.record_event(
@@ -815,6 +818,133 @@ class TrainingRun:
             row_id_column=row_id_column,
             split_column=split_column,
             split_names=list(normalized),
+        )
+        return results
+
+    def record_partitions_from_source(
+        self,
+        dataset_id: str,
+        *,
+        split_column: str,
+        row_id_column: str,
+        split_values: Mapping[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        """Stream split identities directly from a registered source file.
+
+        This is useful for large CSV/JSONL/Parquet/Feather/Arrow datasets: the
+        source is scanned once and sample-ID multiplicities are staged in a
+        temporary SQLite index instead of materializing the full dataset.
+        """
+        self._ensure_open()
+        dataset = self._require_dataset(dataset_id)
+        if dataset.get("format_adapter_status") != "INSPECTED":
+            raise DatasetFormatError(
+                f"No source adapter is available for dataset format {dataset.get('format')!r}"
+            )
+        if not isinstance(split_values, Mapping) or not split_values:
+            raise ValueError("split_values must be a non-empty mapping")
+        if not split_column.strip() or not row_id_column.strip():
+            raise ValueError("split_column and row_id_column must be non-empty")
+        normalized = {str(name): str(value) for name, value in split_values.items()}
+        if any(not name.strip() for name in normalized) or len(set(normalized.values())) != len(normalized):
+            raise ValueError("Split names and source labels must be non-empty and unique")
+        lookup = {value: name for name, value in normalized.items()}
+        source = _safe_project_path(self.project_root, dataset["path"], must_exist=True)
+        options = dataset.get("format_options", {})
+        counts = {name: 0 for name in normalized}
+        missing_ids = 0
+        unknown_labels: dict[str, int] = {}
+        results: dict[str, dict[str, Any]] = {}
+
+        with tempfile.TemporaryDirectory(prefix="tradeguard-partitions-") as temp_dir:
+            staging = sqlite3.connect(Path(temp_dir) / "partitions.sqlite3")
+            try:
+                staging.execute(
+                    "CREATE TABLE partition_ids (split_name TEXT NOT NULL, row_id TEXT NOT NULL, "
+                    "occurrences INTEGER NOT NULL, PRIMARY KEY(split_name, row_id))"
+                )
+                batch: list[tuple[str, str]] = []
+                for row in iter_dataset_records(
+                    source,
+                    format_name=dataset["format"],
+                    columns=[split_column, row_id_column],
+                    options=options,
+                ):
+                    raw_label = row.get(split_column)
+                    split_name = lookup.get(str(raw_label)) if raw_label is not None else None
+                    if split_name is None:
+                        label = str(raw_label) if raw_label is not None else "<missing>"
+                        unknown_labels[label] = unknown_labels.get(label, 0) + 1
+                        continue
+                    raw_id = row.get(row_id_column)
+                    if raw_id is None or not str(raw_id).strip():
+                        missing_ids += 1
+                        continue
+                    batch.append((split_name, str(raw_id)))
+                    counts[split_name] += 1
+                    if len(batch) >= 5000:
+                        staging.executemany(
+                            "INSERT INTO partition_ids(split_name, row_id, occurrences) "
+                            "VALUES (?, ?, 1) ON CONFLICT(split_name, row_id) "
+                            "DO UPDATE SET occurrences = occurrences + 1",
+                            batch,
+                        )
+                        batch.clear()
+                if batch:
+                    staging.executemany(
+                        "INSERT INTO partition_ids(split_name, row_id, occurrences) "
+                        "VALUES (?, ?, 1) ON CONFLICT(split_name, row_id) "
+                        "DO UPDATE SET occurrences = occurrences + 1",
+                        batch,
+                    )
+                staging.commit()
+
+                if missing_ids or unknown_labels:
+                    raise TrainingProvenanceError(
+                        "Cannot capture source partitions: "
+                        f"{missing_ids} rows have missing sample IDs; "
+                        f"unmapped split labels={unknown_labels}."
+                    )
+                empty_splits = [name for name, count in counts.items() if count == 0]
+                if empty_splits:
+                    raise TrainingProvenanceError(
+                        f"Source contains empty declared splits: {empty_splits}"
+                    )
+
+                for split_name in normalized:
+                    def ids_for_split(name: str = split_name) -> Iterator[str]:
+                        cursor = staging.execute(
+                            "SELECT row_id, occurrences FROM partition_ids "
+                            "WHERE split_name = ? ORDER BY row_id",
+                            (name,),
+                        )
+                        for row_id, occurrences in cursor:
+                            for _ in range(int(occurrences)):
+                                yield str(row_id)
+
+                    results[split_name] = self.record_split(
+                        dataset_id, split_name, ids_for_split()
+                    )
+            finally:
+                staging.close()
+
+        dataset["row_identity_contract"] = {
+            "row_id_column": row_id_column,
+            "split_column": split_column,
+            "split_values": normalized,
+            "format": dataset.get("format"),
+            "format_options": options,
+            "source_verification": (
+                "adapter" if dataset.get("format_adapter_status") == "INSPECTED"
+                else "not_available_for_format"
+            ),
+        }
+        self.record_event(
+            "dataset_partitions_captured_from_source",
+            dataset_id=dataset_id,
+            format=dataset.get("format"),
+            split_names=list(normalized),
+            split_row_counts=counts,
         )
         return results
 
