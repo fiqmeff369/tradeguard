@@ -482,7 +482,16 @@ def analyze_interprocedural_project(
     findings: list[dict[str, Any]] = []
     safe_fit_sites: set[tuple[str, int]] = set()
     call_edges: list[dict[str, Any]] = []
+    call_edges_truncated = False
     top_level_events: list[dict[str, Any]] = []
+    for summary in summaries.values():
+        for edge in summary.get("call_edges", []):
+            if len(call_edges) >= MAX_CALL_EDGES:
+                call_edges_truncated = True
+                break
+            call_edges.append(edge)
+        if call_edges_truncated:
+            break
     for module, details in modules.items():
         flow = _BlockFlow(
             module=module, path=details["path"], imports=details["imports"],
@@ -490,7 +499,11 @@ def analyze_interprocedural_project(
         )
         result = flow.run(details["statements"])
         top_level_events.extend(result["call_events"])
-        call_edges.extend(result["call_edges"])
+        for edge in result["call_edges"]:
+            if len(call_edges) >= MAX_CALL_EDGES:
+                call_edges_truncated = True
+                break
+            call_edges.append(edge)
 
     for event in top_level_events:
         origins = set(event.get("fit_origins", []))
@@ -518,7 +531,7 @@ def analyze_interprocedural_project(
 
     findings.sort(key=lambda item: (item.get("file", ""), item.get("line", 0), item["rule"]))
     return {
-        "status": "WARNING" if findings or parse_errors or truncated else "NOT RUN",
+        "status": "WARNING" if findings or parse_errors or truncated or call_edges_truncated or changed else "NOT RUN",
         "files_scanned": len(modules),
         "functions_analyzed": len(functions),
         "function_summaries": {
@@ -534,7 +547,8 @@ def analyze_interprocedural_project(
         "parse_errors": parse_errors,
         "scan_truncated": truncated,
         "call_edge_count": len(call_edges),
-        "call_edges": call_edges[:MAX_CALL_EDGES],
+        "call_edges": call_edges,
+        "call_edges_truncated": call_edges_truncated,
         "findings": findings,
         "safe_fit_sites": [
             {"file": path, "line": line}
