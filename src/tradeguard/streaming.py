@@ -46,17 +46,25 @@ class _NumericAccumulator:
         self.minimum: float | None = None
         self.maximum: float | None = None
         self.samples = np.empty(0, dtype=np.float64)
+        self.missing_count = 0
+        self.zero_count = 0
+        self.negative_count = 0
 
     def add(self, values: pd.Series | np.ndarray) -> None:
-        array = pd.to_numeric(values, errors="coerce")
-        if isinstance(array, pd.Series):
-            array = array.dropna().to_numpy(dtype=np.float64, copy=False)
+        converted = pd.to_numeric(values, errors="coerce")
+        if isinstance(converted, pd.Series):
+            self.missing_count += int(converted.isna().sum())
+            valid = converted.dropna().to_numpy(dtype=np.float64, copy=False)
         else:
-            array = np.asarray(array, dtype=np.float64)
-            array = array[np.isfinite(array)]
-        if not len(array):
+            raw = np.asarray(converted, dtype=np.float64)
+            self.missing_count += int((~np.isfinite(raw)).sum())
+            valid = raw[np.isfinite(raw)]
+        if not len(valid):
             return
-        self.count += int(len(array))
+        self.count += int(len(valid))
+        self.zero_count += int((valid == 0).sum())
+        self.negative_count += int((valid < 0).sum())
+        array = valid
         self.total += float(np.sum(array, dtype=np.float64))
         chunk_min = float(np.min(array))
         chunk_max = float(np.max(array))
@@ -244,7 +252,8 @@ def audit_ohlcv_csv(
                     "FROM ordered WHERE delta IS NOT NULL",
                     (interval_ns, interval_ns, interval_ns, interval_ns, interval_ns),
                 ).fetchone()
-                irregular_steps = int(irregular_unique) + int(duplicate_rows)
+                duplicate_extra_rows = int(duplicate_rows) - int(duplicate_timestamps)
+                irregular_steps = int(irregular_unique) + duplicate_extra_rows
 
         finally:
             connection.close()
@@ -347,9 +356,9 @@ def audit_ohlcv_csv(
                 "p99": spread.quantile(0.99),
                 "max": float(spread.maximum),
                 "mean": float(spread.total / spread.count),
-                "zero_rows": int((pd.to_numeric(pd.Series([], dtype="float64")) == 0).sum()),
-                "negative_rows": None,
-                "missing_rows": None,
+                "zero_rows": int(spread.zero_count),
+                "negative_rows": int(spread.negative_count),
+                "missing_rows": int(spread.missing_count),
                 "quantiles_are_approximate": spread.count > sample_size,
                 "sample_count": int(len(spread.samples)),
                 "valid_values": int(spread.count),
