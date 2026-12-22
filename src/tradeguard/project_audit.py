@@ -34,6 +34,8 @@ IGNORED_DIRS = {
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
 }
 SUPPORTED_SUFFIXES = {".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json", ".yaml", ".yml", ".py"}
+MAX_DISCOVERED_FILES = 20_000
+AUDIT_VERSION = "0.4.1"
 TIME_ALIASES = ("time", "timestamp", "datetime", "date", "bar_time", "candle_time")
 OPEN_ALIASES = ("open", "o")
 HIGH_ALIASES = ("high", "h")
