@@ -56,6 +56,7 @@ def audit_row_level_temporal_splits(
     config: dict[str, Any],
     *,
     chunksize: int = DEFAULT_CHUNKSIZE,
+    include_file_hash: bool = False,
 ) -> dict[str, Any]:
     """Audit the actual split labels in a CSV, not just declared date boundaries.
 
@@ -134,6 +135,7 @@ def audit_row_level_temporal_splits(
     missing_row_ids = 0
     row_count = 0
     chunk_count = 0
+    source_stat_before = source.stat() if include_file_hash else None
 
     with tempfile.TemporaryDirectory(prefix="tradeguard-row-audit-") as temp_dir:
         db = sqlite3.connect(Path(temp_dir) / "row_audit.sqlite3")
@@ -276,9 +278,30 @@ def audit_row_level_temporal_splits(
         finally:
             db.close()
 
+    source_sha256: str | None = None
+    source_size_bytes: int | None = None
+    snapshot_stable: bool | None = None
+    if include_file_hash:
+        digest = hashlib.sha256()
+        with source.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+        source_sha256 = digest.hexdigest()
+        source_stat_after = source.stat()
+        source_size_bytes = int(source_stat_after.st_size)
+        snapshot_stable = (
+            source_stat_before is not None
+            and source_stat_before.st_size == source_stat_after.st_size
+            and source_stat_before.st_mtime_ns == source_stat_after.st_mtime_ns
+        )
+
     checks: dict[str, str] = {}
     errors: list[str] = []
     warnings: list[str] = []
+    if include_file_hash:
+        checks["dataset_snapshot_stability"] = "PASS" if snapshot_stable else "FAIL"
+        if not snapshot_stable:
+            errors.append("Dataset changed while row-level audit was running; its row and hash evidence may not describe one stable snapshot.")
     if row_count == 0:
         errors.append("Dataset CSV contains no data rows.")
     if missing_split_rows:
@@ -410,6 +433,9 @@ def audit_row_level_temporal_splits(
         "dataset": str(source.relative_to(root)),
         "rows": int(row_count),
         "chunks": int(chunk_count),
+        "file_sha256": source_sha256,
+        "file_size_bytes": source_size_bytes,
+        "dataset_snapshot_stable": snapshot_stable,
         "chunksize": int(chunksize),
         "split_order": split_names,
         "checks": checks,
