@@ -413,7 +413,7 @@ class TradeGuardDesktop(ctk.CTk):
         foot.pack(fill="x", pady=(10, 7))
         ctk.CTkLabel(
             foot,
-            text="Important limits: leakage scanning is heuristic; ONNX smoke tests are not model parity; execution scenarios are not broker fills. Large-file quantiles may be estimated. File evidence uses size and modification time, not a cryptographic hash. Review every WARNING and NOT RUN result.",
+            text="Important limits: static data-flow findings are not runtime proof; ONNX smoke tests are not model parity; execution scenarios are not broker fills. Large-file quantiles may be estimated. General file inventory does not hash every file; the optional training manifest hashes its dataset and binds row-level evidence to the same file snapshot. Review every WARNING and NOT RUN result.",
             text_color=MUTED, wraplength=900, justify="left",
             font=ctk.CTkFont(size=10)
         ).pack(anchor="w", padx=12, pady=11)
