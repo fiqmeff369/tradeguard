@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pandas as pd
+
 from tradeguard.project_audit import run_quick_audit
 from tradeguard.training import TrainingRun, audit_training_manifest
 
@@ -30,12 +32,11 @@ def _create_complete_run(root: Path, run_id: str = "complete-run") -> Path:
         seed=123,
     ) as run:
         dataset_id = run.register_dataset("data/rows.csv")
-        run.record_splits_from_frames(
+        source_frame = pd.read_csv(root / "data" / "rows.csv")
+        run.record_partitions_from_frame(
             dataset_id,
-            {
-                "train": {"sample_id": ["a", "b"]},
-                "validation": {"sample_id": ["c"]},
-            },
+            source_frame,
+            split_column="split",
             row_id_column="sample_id",
         )
         run.record_preprocessing_fit(
