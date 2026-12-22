@@ -177,14 +177,15 @@ Configure both checks in the project's tradeguard_audit.json:
   },
   "dataset_manifest_audit": {
     "manifest_json": "artifacts/tradeguard_dataset_manifest.json",
-    "require_pipeline_run_id": true
+    "require_pipeline_run_id": true,
+    "expected_pipeline_run_id": "deepfusion-run-2026-12-22-001"
   }
 }
 ~~~
 
 The manifest records the dataset's raw-file SHA-256, byte size, ordered column schema, total rows, per-split row counts, split mapping, unique pipeline-run ID and an order-independent SHA-256 digest of the row-ID multiset within each split. The row-level audit computes the same per-split identity digests while streaming the CSV. Quick Audit compares these records and fails when the dataset bytes, path, columns, row counts, split contract or row identities do not match.
 
-The row-ID digest preserves duplicate occurrences. TradeGuard also reports duplicate IDs as a row-level issue. Keep sample_id stable and present for every row. If the data is transformed, filtered, reordered into a new file or regenerated after manifest export, regenerate the manifest against that final file and ensure the training loader uses that exact path.
+The row-ID digest preserves duplicate occurrences. TradeGuard also reports duplicate IDs as a row-level issue. Keep sample_id stable and present for every row. When you know the expected training execution, set expected_pipeline_run_id so an older or unrelated manifest cannot silently be accepted. If the data is transformed, filtered, reordered into a new file or regenerated after manifest export, regenerate the manifest against that final file and ensure the training loader uses that exact path.
 
 This establishes a verifiable link between the manifest and the audited CSV. It still cannot prove that an arbitrary Python training process actually loaded that file: the training pipeline must call the exporter on the exact path consumed by its data loader and use the correct run identifier. Manifest equality is strong file/row evidence, not runtime instrumentation or a guarantee of model integrity.
 
@@ -243,7 +244,7 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 - General file inventory evidence records relative source path, size and modification time without hashing every discovered file. The optional dataset-manifest workflow explicitly computes SHA-256 for the selected training CSV and confirms the row-level audit and manifest refer to the same stable bytes.
 - Project discovery is capped at 20,000 supported files per audit; reaching the cap is reported as NOT RUN for the unscanned remainder.
 - AST, notebook and interprocedural scanning is static and does not execute user code or prove runtime tensor data flow. Clean scans are NOT RUN at the project-safety level.
-- Row-level temporal audit validates the configured CSV and split column, not the exact rows actually consumed by model training. Scaler input provenance and dynamic preprocessing still require review.
+- Row-level temporal audit validates the configured CSV and split column. Manifest binding adds byte-for-byte and row-identity evidence, but the training pipeline must call the exporter for the exact path its loader consumes. Dynamic preprocessing and runtime scaler inputs still require review.
 - ONNX synthetic smoke tests are not representative input tests or PyTorch/ONNX/MT5 parity checks.
 - Execution scenarios use supplied assumptions and are not tick-level broker execution replay.
 - PyTorch-to-ONNX-to-MT5 parity still needs identical reference tensors and outputs from each runtime.
