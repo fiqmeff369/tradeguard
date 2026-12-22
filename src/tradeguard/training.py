@@ -1450,14 +1450,16 @@ def audit_training_manifest(
                 "its split digests cannot be recomputed from the source file."
             )
             continue
-        if contract.get("source_verification") != "adapter":
+        source_format = str(contract.get("format") or dataset.get("format") or "unknown")
+        source_verification = contract.get("source_verification")
+        legacy_csv_contract = source_verification == "csv" and source_format == "csv"
+        if source_verification != "adapter" and not legacy_csv_contract:
             checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
             warnings.append(
                 f"Dataset {dataset_id!r} has no registered source-format adapter "
                 "for independent split identity verification."
             )
             continue
-        source_format = str(contract.get("format") or dataset.get("format") or "unknown")
         if source_format not in available_dataset_formats():
             checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
             warnings.append(
