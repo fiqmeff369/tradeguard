@@ -18,6 +18,7 @@ IGNORED_DIRS = {
 }
 MAX_FILES = 2_000
 MAX_BYTES = 2_000_000
+MAX_TOTAL_SOURCE_BYTES = 100_000_000
 MAX_CALL_EDGES = 20_000
 TRAIN = "TRAIN_SPLIT"
 NONTRAIN = "NON_TRAIN_SPLIT"
@@ -388,6 +389,7 @@ def analyze_interprocedural_project(
     *,
     max_files: int = MAX_FILES,
     max_file_bytes: int = MAX_BYTES,
+    max_total_source_bytes: int = MAX_TOTAL_SOURCE_BYTES,
     max_iterations: int = 12,
 ) -> dict[str, Any]:
     """Build bounded project-local function summaries and trace split provenance."""
@@ -397,7 +399,10 @@ def analyze_interprocedural_project(
             "status": "NOT RUN", "files_scanned": 0, "functions_analyzed": 0,
             "findings": [], "safe_fit_sites": [], "call_edges": [],
         }
-    if max_files <= 0 or max_file_bytes <= 0 or max_iterations <= 0:
+    if (
+        max_files <= 0 or max_file_bytes <= 0
+        or max_total_source_bytes <= 0 or max_iterations <= 0
+    ):
         raise ValueError("Interprocedural analysis limits must be positive")
 
     paths: list[Path] = []
@@ -423,6 +428,7 @@ def analyze_interprocedural_project(
     modules: dict[str, dict[str, Any]] = {}
     functions: dict[str, tuple[str, str, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     parse_errors: list[dict[str, Any]] = []
+    total_source_bytes = 0
     for path in paths:
         relative = path.relative_to(root).as_posix()
         try:
@@ -430,6 +436,17 @@ def analyze_interprocedural_project(
             if size > max_file_bytes:
                 parse_errors.append({"file": relative, "reason": "source_size_limit", "size_bytes": size})
                 continue
+            if total_source_bytes + size > max_total_source_bytes:
+                parse_errors.append({
+                    "file": relative,
+                    "reason": "project_source_size_limit",
+                    "size_bytes": size,
+                    "total_source_bytes_before_skip": total_source_bytes,
+                    "max_total_source_bytes": max_total_source_bytes,
+                })
+                truncated = True
+                break
+            total_source_bytes += size
             source = _read_source(path)
             tree = ast.parse(source, filename=relative)
             module = _module_name(path, root)
@@ -534,6 +551,8 @@ def analyze_interprocedural_project(
         "status": "WARNING" if findings or parse_errors or truncated or call_edges_truncated or changed else "NOT RUN",
         "files_scanned": len(modules),
         "functions_analyzed": len(functions),
+        "source_bytes_analyzed": total_source_bytes,
+        "max_total_source_bytes": max_total_source_bytes,
         "function_summaries": {
             key: {
                 "return_origins": [sorted(value) for value in summary.get("returns", [])],
