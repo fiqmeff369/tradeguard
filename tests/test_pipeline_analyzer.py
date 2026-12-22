@@ -147,3 +147,34 @@ def test_training_variables_are_traced_through_custom_names_and_transforms(tmp_p
     assert "scaler_fit_scope_unverified" not in _rules(report)
     assert "X_a" in report["documents"][0]["summary"]["training_variables_traced"]
     assert "X_features" in report["documents"][0]["summary"]["training_variables_traced"]
+
+
+def test_kfold_is_not_assumed_temporal_even_without_shuffle(tmp_path: Path):
+    (tmp_path / "cv.py").write_text(
+        "from sklearn.model_selection import KFold\n"
+        "cv = KFold(n_splits=5, shuffle=False)\n"
+        "for train_idx, test_idx in cv.split(X):\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+
+    report = analyze_pipeline_project(tmp_path)
+
+    assert "non_temporal_splitter" in _rules(report)
+
+
+def test_training_provenance_does_not_leak_across_function_scopes(tmp_path: Path):
+    (tmp_path / "scopes.py").write_text(
+        "from sklearn.model_selection import train_test_split\n"
+        "from sklearn.preprocessing import StandardScaler\n"
+        "def make_split(X, y):\n"
+        "    X_a, X_b, y_a, y_b = train_test_split(X, y, shuffle=False)\n"
+        "    return X_a, X_b, y_a, y_b\n"
+        "def independent_fit(scaler, X_a):\n"
+        "    return scaler.fit_transform(X_a)\n",
+        encoding="utf-8",
+    )
+
+    report = analyze_pipeline_project(tmp_path)
+
+    assert "scaler_fit_scope_unverified" in _rules(report)
