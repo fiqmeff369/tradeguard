@@ -720,6 +720,7 @@ class TrainingRun:
             library=library,
             parameters=parameters,
             expected_sample_count=_infer_sample_count(X),
+            sample_count_verification_attempted=True,
         )
         if evidence["membership_status"] == "FAIL" and enforce_train_membership:
             self.record_event(
@@ -1064,6 +1065,7 @@ class TrainingRun:
         library: str | None = None,
         parameters: Mapping[str, Any] | None = None,
         expected_sample_count: int | None = None,
+        sample_count_verification_attempted: bool = False,
     ) -> dict[str, Any]:
         """Record exact rows passed to fit/transformer.fit and compare to a split."""
         self._ensure_open()
@@ -1158,11 +1160,17 @@ class TrainingRun:
                 record["membership_detail"] = (
                     f"No exact {expected_split!r} split identities were registered for this dataset."
                 )
-        elif expected_sample_count is not None:
+        elif expected_sample_count is not None or sample_count_verification_attempted:
             record["sample_count_status"] = "NOT_VERIFIABLE"
             record["membership_detail"] = (
-                "The input sample count was inferred, but exact sample IDs were not supplied."
+                "The input sample count or exact fit sample IDs could not be independently verified."
             )
+        if (
+            row_ids is not None
+            and expected_sample_count is None
+            and sample_count_verification_attempted
+        ):
+            record["sample_count_status"] = "NOT_VERIFIABLE"
         target = self.preprocessing if stage == "preprocessing" else self.fit_operations
         target.append(record)
         self.record_event("fit_operation_recorded", **record)
@@ -1178,6 +1186,7 @@ class TrainingRun:
         library: str | None = None,
         parameters: Mapping[str, Any] | None = None,
         expected_sample_count: int | None = None,
+        sample_count_verification_attempted: bool = False,
     ) -> dict[str, Any]:
         return self.record_fit_operation(
             transformer_name,
@@ -1188,6 +1197,7 @@ class TrainingRun:
             library=library,
             parameters=parameters,
             expected_sample_count=expected_sample_count,
+            sample_count_verification_attempted=sample_count_verification_attempted,
         )
 
     def record_transform(
