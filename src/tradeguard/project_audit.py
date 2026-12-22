@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import math
 import re
 from typing import Any
 
@@ -189,7 +190,7 @@ def _onnx_runtime_smoke(path: Path, info: dict[str, Any]) -> dict[str, Any]:
                 "summary": "Synthetic runtime test needs supported numeric input types and fully static positive input dimensions.",
                 "details": {"input": spec},
             }
-        count = int(np.prod(shape, dtype=np.int64)) if shape else 1
+        count = math.prod(shape) if shape else 1
         total_elements += count
         if total_elements > 1_000_000:
             return {
@@ -207,10 +208,20 @@ def _onnx_runtime_smoke(path: Path, info: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         return {"status": "FAIL", "summary": "ONNX Runtime failed on the synthetic input.", "details": {"error": str(exc)}}
     non_finite = []
+    non_numeric = []
     for name, value in outputs.items():
         array = np.asarray(value)
-        if np.issubdtype(array.dtype, np.number) and not np.isfinite(array).all():
-            non_finite.append(name)
+        if np.issubdtype(array.dtype, np.number):
+            if not np.isfinite(array).all():
+                non_finite.append(name)
+        elif not np.issubdtype(array.dtype, np.bool_):
+            non_numeric.append(name)
+    if non_numeric or not outputs:
+        return {
+            "status": "NOT RUN",
+            "summary": "Runtime executed, but the smoke test could not assess numeric output stability for every output.",
+            "details": {"non_numeric_outputs": non_numeric, "output_names": list(outputs)},
+        }
     if non_finite:
         return {
             "status": "FAIL",
