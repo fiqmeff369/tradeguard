@@ -79,7 +79,12 @@ def _dataset_identity(
                 "CREATE TABLE identities (split_name TEXT NOT NULL, row_id TEXT NOT NULL, "
                 "occurrences INTEGER NOT NULL, PRIMARY KEY(split_name, row_id))"
             )
-            for chunk in pd.read_csv(source, usecols=columns, chunksize=chunksize):
+            for chunk in pd.read_csv(
+                source,
+                usecols=columns,
+                chunksize=chunksize,
+                dtype={split_column: "string", row_id_column: "string"},
+            ):
                 total_rows += len(chunk)
                 mapped = chunk[split_column].astype("string").map(lookup)
                 missing_ids += int(chunk[row_id_column].isna().sum())
