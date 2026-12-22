@@ -456,8 +456,7 @@ def _analyze_document(
             "severity": "WARNING",
             "message": message,
             "evidence": f'{fit_event["receiver"]}.{fit_event["method"]}({fit_event["input"]})',
-            "line": fit_event["line"],
-            "scope": fit_event["scope"],
+            **visitor._location(fit_event["line"]),
             "input": fit_event["input"],
             "related_split_lines": [event["line"] for event in same_scope_splits],
         })
