@@ -241,13 +241,47 @@ membership result is PASS only when exact fit IDs were supplied and are
 contained in the registered split. Missing IDs remain NOT_VERIFIABLE, never
 silently PASS.
 
+To audit a saved training-run manifest independently:
+
+~~~python
+from tradeguard.training import audit_training_manifest
+
+report = audit_training_manifest(
+    PROJECT,
+    manifest_json="artifacts/tradeguard_training_manifest.json",
+    expected_run_id="the-run-id-you-expect",
+)
+print(report["status"], report["checks"])
+~~~
+
+Quick Audit can run the same verification when the project-root
+tradeguard_audit.json contains:
+
+~~~json
+{
+  "training_run_manifest_audit": {
+    "manifest_json": "artifacts/tradeguard_training_manifest.json",
+    "expected_run_id": "the-run-id-you-expect",
+    "require_completed": true
+  }
+}
+~~~
+
+The audit re-hashes every registered dataset and model artifact, verifies the
+run status and ID, checks split digest metadata and overlap reports, and
+reviews preprocessing/model fit membership. Changed or missing files and
+failed fit membership are FAIL findings. Missing sample-ID evidence is a
+WARNING, not PASS.
+
 The manifest captures the local Git revision when available, but it does not
 archive the complete source tree or guarantee that the code revision was the
 only code executed. User-supplied seeds and configuration are recorded; the
 library does not reset global random generators. Model artifact hashes bind
 the manifest to the saved bytes but do not prove that the model is accurate or
-safe. Reproducibility also depends on hardware, libraries, nondeterministic
-kernels, data access and runtime conditions outside the manifest.
+safe. The manifest is not signed, so a party able to replace both an artifact
+and the manifest can rewrite that evidence. Reproducibility also depends on
+hardware, libraries, nondeterministic kernels, data access and runtime
+conditions outside the manifest.
 
 For temporal leakage and split chronology, continue to run the existing
 row-level temporal audit. The training manifest complements those checks; it
