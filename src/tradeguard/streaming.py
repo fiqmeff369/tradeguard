@@ -235,9 +235,10 @@ def audit_ohlcv_csv(
                     invalid_ohlc_rows += int(invalid.sum())
                     for name in numeric_names:
                         accumulators[name].add(numeric[name])
-                    if volume_col:
-                        negative_volume_rows += int((valid_numeric[volume_col] < 0).sum())
-                        zero_volume_rows += int((valid_numeric[volume_col] == 0).sum())
+                if volume_col:
+                    valid_volume = numeric[volume_col].dropna()
+                    negative_volume_rows += int((valid_volume < 0).sum())
+                    zero_volume_rows += int((valid_volume == 0).sum())
                 if actual_spread:
                     accumulators[actual_spread].add(chunk[actual_spread])
 
@@ -363,23 +364,23 @@ def audit_ohlcv_csv(
     if actual_spread:
         spread = accumulators[actual_spread]
         profile["spread_column"] = actual_spread
-        profile["spread_stats"] = (
-            {
-                "min": float(spread.minimum),
-                "p50": spread.quantile(0.50),
-                "p90": spread.quantile(0.90),
-                "p95": spread.quantile(0.95),
-                "p99": spread.quantile(0.99),
-                "max": float(spread.maximum),
-                "mean": float(spread.total / spread.count),
-                "zero_rows": int(spread.zero_count),
-                "negative_rows": int(spread.negative_count),
-                "missing_rows": int(spread.missing_count),
-                "quantiles_are_approximate": spread.count > sample_size,
-                "sample_count": int(len(spread.samples)),
-                "valid_values": int(spread.count),
-            } if spread.count else None
-        )
+        profile["spread_stats"] = {
+            "min": float(spread.minimum) if spread.count else None,
+            "p50": spread.quantile(0.50),
+            "p90": spread.quantile(0.90),
+            "p95": spread.quantile(0.95),
+            "p99": spread.quantile(0.99),
+            "max": float(spread.maximum) if spread.count else None,
+            "mean": float(spread.total / spread.count) if spread.count else None,
+            "zero_rows": int(spread.zero_count),
+            "negative_rows": int(spread.negative_count),
+            "missing_rows": int(spread.missing_count),
+            "quantiles_are_approximate": spread.count > sample_size,
+            "sample_count": int(len(spread.samples)),
+            "valid_values": int(spread.count),
+        }
+        if not spread.count:
+            profile["spread_status"] = "COLUMN FOUND, BUT NO FINITE NUMERIC VALUES"
     else:
         profile["spread_column"] = None
         profile["spread_stats"] = None
