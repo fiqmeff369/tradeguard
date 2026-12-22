@@ -146,7 +146,13 @@ def audit_row_level_temporal_splits(
                 "CREATE TABLE split_timestamps (time_ns INTEGER NOT NULL, split_name TEXT NOT NULL, occurrences INTEGER NOT NULL, "
                 "PRIMARY KEY(time_ns, split_name))"
             )
-            for chunk in pd.read_csv(source, usecols=columns, chunksize=chunksize, on_bad_lines="error"):
+            for chunk in pd.read_csv(
+                source,
+                usecols=columns,
+                chunksize=chunksize,
+                on_bad_lines="error",
+                dtype={column: "string" for column in (row_id_col, split_col) if column},
+            ):
                 chunk_count += 1
                 row_count += len(chunk)
                 split_series = chunk[split_col]
