@@ -67,7 +67,7 @@ def _record_source_partitions(root: Path, source_name: str, format_name: str | N
 
 def test_builtin_registry_contains_standard_formats():
     formats = available_dataset_formats()
-    assert {"csv", "jsonl", "parquet", "feather", "arrow"}.issubset(set(formats))
+    assert {"csv", "jsonl", "sqlite", "parquet", "feather", "arrow", "hdf5"}.issubset(set(formats))
 
 
 def test_jsonl_inspection_and_column_projection(tmp_path):
