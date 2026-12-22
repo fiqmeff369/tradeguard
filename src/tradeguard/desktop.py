@@ -13,7 +13,7 @@ import customtkinter as ctk
 from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
@@ -254,7 +254,7 @@ class TradeGuardDesktop(ctk.CTk):
 
         run_card = self._card(
             page, "03  Run the quick audit",
-            "One click profiles OHLCV and spread data, checks MTF availability, scans Python source for leakage heuristics, inspects and smoke-tests ONNX, and runs explicitly configured execution scenarios. Unsupported checks remain NOT RUN."
+            "One click profiles OHLCV and spread data, checks MTF availability, scans Python/Jupyter source including selected cross-module helper flows, binds row-level checks to an exported training dataset manifest when configured, inspects ONNX, and runs configured execution scenarios. Unsupported checks remain NOT RUN."
         )
         self.run_button = self._button(run_card, "Run Quick Audit", self._start_audit, 190)
         self.run_button.pack(anchor="w", padx=16, pady=(0, 14))
@@ -413,7 +413,7 @@ class TradeGuardDesktop(ctk.CTk):
         foot.pack(fill="x", pady=(10, 7))
         ctk.CTkLabel(
             foot,
-            text="Important limits: leakage scanning is heuristic; ONNX smoke tests are not model parity; execution scenarios are not broker fills. Large-file quantiles may be estimated. File evidence uses size and modification time, not a cryptographic hash. Review every WARNING and NOT RUN result.",
+            text="Important limits: static data-flow findings are not runtime proof; ONNX smoke tests are not model parity; execution scenarios are not broker fills. Large-file quantiles may be estimated. General file inventory does not hash every file; the optional training manifest hashes its dataset and binds row-level evidence to the same file snapshot. Review every WARNING and NOT RUN result.",
             text_color=MUTED, wraplength=900, justify="left",
             font=ctk.CTkFont(size=10)
         ).pack(anchor="w", padx=12, pady=11)
@@ -568,17 +568,18 @@ class TradeGuardDesktop(ctk.CTk):
                 "Audit evidence: run ID, timestamps, runtime versions, source file sizes and modification times, configured limits, and per-check technical details.",
                 "Python AST analysis: parses Python modules without executing them and identifies scaler fitting before splits, fit on non-train inputs, and non-temporal splitters.",
                 "Notebook analysis: scans Jupyter code cells in notebook order, maps findings to cell/line, and never executes notebook code.",
-                "Feature data flow: traces selected train-split outputs through direct feature-transform assignments and reports preprocessing call sites.",
-                "Actual row-level temporal audit: reads the configured split column in CSV chunks; checks split labels, timestamp ranges, duplicate row IDs, label-end/horizon windows, purge and configured embargo gaps.",
+                "Feature data flow: traces selected train-split outputs through direct assignments and feature transforms; interprocedural summaries follow selected provenance through helper parameters, returns and project-local imports.",
+                "Actual row-level temporal audit: reads the configured split column in CSV chunks; checks split labels, timestamp ranges, duplicate row IDs, row-ID digests, label-end/horizon windows, purge and configured embargo gaps.",
+                "Training dataset manifest: optional training-pipeline export with SHA-256, ordered schema, row counts and per-split row-ID digests; Quick Audit verifies the manifest against the exact row-audited file snapshot.",
                 "Declared split metadata: validates configured train/validation/test date boundaries, but is not a substitute for actual row-level validation.",
                 "Execution scenarios: optional round-trip simulations from tradeguard_audit.json using explicit bid/ask, lots, contract size, slippage, commission and swap assumptions.",
             ]),
             ("Needs additional inputs or future work", [
-                "AST and notebook scanning is static analysis: it does not execute code, resolve all dynamic data flow, or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
-                "Actual row-level validation only describes the CSV and split labels named in tradeguard_audit.json. It does not prove the training code consumed exactly those rows or used the same scaler inputs.",
+                "AST, notebook and interprocedural scanning is static analysis: it does not execute code, resolve dynamic dispatch or prove runtime tensor contents. No findings are NOT RUN, not a proof of safety.",
+                "Manifest binding proves the manifest matches the row-audited CSV bytes, schema, counts and row identities; the training pipeline must export it from the exact path passed to its loader. It does not independently observe arbitrary runtime file reads or scaler inputs.",
                 "PyTorch-to-ONNX-to-MT5 parity needs identical reference tensors and outputs from each runtime.",
                 "Execution scenario checks are simplified estimates and need realistic broker specifications and quote data; they are not tick-level execution replay.",
-                "File SHA-256 hashing is not computed by default; file evidence uses relative path, size and modification time.",
+                "SHA-256 is not computed for every discovered file by default. The explicit dataset-manifest workflow hashes the training CSV and verifies that it remained stable during row-level audit.",
                 "PyTorch checkpoint architecture and weight validation is not automated in this release.",
             ]),
             ("Privacy", [
