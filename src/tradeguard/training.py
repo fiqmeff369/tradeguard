@@ -1713,9 +1713,10 @@ def audit_training_manifest(
             checks[f"fit_{index}_membership"] = "PASS"
         elif membership == "FAIL":
             checks[f"fit_{index}_membership"] = "FAIL"
+            detail = str(record.get("membership_detail") or "The fit membership check failed.")
             errors.append(
-                f"Fit operation {record.get('operation_name', index)!r} includes sample IDs "
-                "outside its declared training split."
+                f"Fit operation {record.get('operation_name', index)!r} failed its "
+                f"sample membership check: {detail}"
             )
         elif membership == "NOT_VERIFIABLE":
             checks[f"fit_{index}_membership"] = "WARNING"
