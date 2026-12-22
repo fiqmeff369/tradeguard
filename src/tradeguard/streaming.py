@@ -233,8 +233,8 @@ def audit_ohlcv_csv(
                         | (valid_numeric[high_col] < valid_numeric[low_col])
                     )
                     invalid_ohlc_rows += int(invalid.sum())
-                    for name in numeric_names:
-                        accumulators[name].add(numeric[name])
+                for name in numeric_names:
+                    accumulators[name].add(numeric[name])
                 if volume_col:
                     valid_volume = numeric[volume_col].dropna()
                     negative_volume_rows += int((valid_volume < 0).sum())
