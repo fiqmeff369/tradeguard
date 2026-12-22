@@ -299,6 +299,14 @@ def register_dataset_format_adapter(
     extensions = tuple(str(ext).lower() for ext in getattr(adapter, "extensions", ()))
     if not extensions or any(not ext.startswith(".") for ext in extensions):
         raise ValueError("A dataset adapter must declare one or more dot-prefixed extensions")
+    if not replace:
+        conflicts = {
+            extension: _EXTENSION_FORMATS[extension]
+            for extension in extensions
+            if extension in _EXTENSION_FORMATS and _EXTENSION_FORMATS[extension] != name
+        }
+        if conflicts:
+            raise ValueError(f"Dataset extensions are already registered: {conflicts}")
     _ADAPTERS[name] = adapter
     for extension in extensions:
         _EXTENSION_FORMATS[extension] = name
@@ -307,7 +315,8 @@ def register_dataset_format_adapter(
 def normalize_dataset_format(format_name: str | None, path: str | Path | None = None) -> str:
     raw = format_name
     if raw is None and path is not None:
-        raw = Path(path).suffix
+        suffix = Path(path).suffix.lower()
+        raw = _EXTENSION_FORMATS.get(suffix, suffix)
     value = str(raw or "unknown").strip().lower()
     if value.startswith("."):
         value = value[1:]
