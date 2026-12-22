@@ -92,6 +92,18 @@ def test_audit_training_manifest_detects_split_sample_substitution(tmp_path):
     assert report["checks"]["dataset_data/rows.csv_source_split_identity"] == "FAIL"
 
 
+def test_audit_training_manifest_detects_source_split_overlap(tmp_path):
+    _create_complete_run(tmp_path)
+    (tmp_path / "data" / "rows.csv").write_text(
+        "sample_id,split,value\na,train,1\nb,train,2\na,validation,3\n",
+        encoding="utf-8",
+    )
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "FAIL"
+    assert report["checks"]["dataset_data/rows.csv_source_split_identity"] == "FAIL"
+    assert any("assigned to more than one split" in item for item in report["errors"])
+
+
 def test_audit_training_manifest_detects_model_artifact_change(tmp_path):
     _create_complete_run(tmp_path)
     (tmp_path / "artifacts" / "model.bin").write_bytes(b"changed model")
