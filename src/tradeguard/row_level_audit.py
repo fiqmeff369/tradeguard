@@ -270,10 +270,10 @@ def audit_row_level_temporal_splits(
                         "SELECT row_id, occurrences FROM row_ids WHERE split_name = ? ORDER BY row_id",
                         (split_name,),
                     ):
-                        identity_digest.update(str(row_id).encode("utf-8"))
-                        identity_digest.update(b"\0")
-                        identity_digest.update(str(int(occurrences)).encode("ascii"))
-                        identity_digest.update(b"\n")
+                        encoded_id = str(row_id).encode("utf-8")
+                        identity_digest.update(len(encoded_id).to_bytes(8, "big"))
+                        identity_digest.update(encoded_id)
+                        identity_digest.update(int(occurrences).to_bytes(8, "big"))
                     row_id_digests_by_split[split_name] = identity_digest.hexdigest()
         finally:
             db.close()
@@ -448,7 +448,7 @@ def audit_row_level_temporal_splits(
         "duplicate_row_id_values": duplicate_ids,
         "cross_split_row_id_values": cross_split_ids,
         "row_id_digests_by_split": row_id_digests_by_split,
-        "row_id_digest_algorithm": "sha256(sorted UTF-8 row IDs; each record is id NUL occurrence LF)",
+        "row_id_digest_algorithm": "sha256(sorted rows; uint64-BE ID byte length + UTF-8 ID + uint64-BE occurrence count)",
         "missing_row_ids": int(missing_row_ids),
         "timestamp_values_in_multiple_splits": int(timestamp_cross_split),
         "label_config": {
