@@ -9,6 +9,7 @@ import csv
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import sqlite3
@@ -184,7 +185,11 @@ def _source_split_identity_digests(
                     unknown_labels[label] = unknown_labels.get(label, 0) + 1
                     continue
                 row_id = row.get(row_id_column)
-                if row_id is None or not str(row_id).strip():
+                if (
+                    row_id is None
+                    or (isinstance(row_id, float) and math.isnan(row_id))
+                    or not str(row_id).strip()
+                ):
                     missing_ids += 1
                     continue
                 counts[split_name] += 1
@@ -476,13 +481,16 @@ class TrainingRun:
         detected_columns = list(columns) if columns is not None else None
         detected_rows = int(row_count) if row_count is not None else None
         adapter_status = "NOT_AVAILABLE"
-        try:
+        if detected_format in available_dataset_formats():
+            # Errors from a supported adapter mean the file is invalid or its
+            # optional dependency is missing; do not silently downgrade either.
             file_info = inspect_dataset_file(
                 source,
                 format_name=detected_format,
                 options=format_options,
             )
-        except DatasetFormatError:
+            adapter_status = "INSPECTED"
+        else:
             # Preserve custom formats as explicitly unverified sources. They can
             # still be registered, but source-level identity re-audit will warn.
             file_info = None
@@ -782,8 +790,12 @@ class TrainingRun:
                 if not isinstance(split_values, Mapping) or not split_values:
                     raise ValueError("split_values must be a non-empty mapping")
                 normalized = {str(name): value for name, value in split_values.items()}
-            if len({str(value) for value in normalized.values()}) != len(normalized):
-                raise ValueError("split_values must use a unique source label per split")
+            if (
+                not normalized
+                or any(not name.strip() for name in normalized)
+                or len({str(value) for value in normalized.values()}) != len(normalized)
+            ):
+                raise ValueError("split_values must contain non-empty unique names and source labels")
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
                 "Loaded frame must expose both the split and row-identity columns"
@@ -843,8 +855,11 @@ class TrainingRun:
             )
         if not isinstance(split_values, Mapping) or not split_values:
             raise ValueError("split_values must be a non-empty mapping")
-        if not split_column.strip() or not row_id_column.strip():
-            raise ValueError("split_column and row_id_column must be non-empty")
+        if (
+            not isinstance(split_column, str) or not split_column.strip()
+            or not isinstance(row_id_column, str) or not row_id_column.strip()
+        ):
+            raise ValueError("split_column and row_id_column must be non-empty strings")
         normalized = {str(name): str(value) for name, value in split_values.items()}
         if any(not name.strip() for name in normalized) or len(set(normalized.values())) != len(normalized):
             raise ValueError("Split names and source labels must be non-empty and unique")
@@ -877,7 +892,11 @@ class TrainingRun:
                         unknown_labels[label] = unknown_labels.get(label, 0) + 1
                         continue
                     raw_id = row.get(row_id_column)
-                    if raw_id is None or not str(raw_id).strip():
+                    if (
+                        raw_id is None
+                        or (isinstance(raw_id, float) and math.isnan(raw_id))
+                        or not str(raw_id).strip()
+                    ):
                         missing_ids += 1
                         continue
                     batch.append((split_name, str(raw_id)))
