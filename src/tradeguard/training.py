@@ -537,6 +537,39 @@ class TrainingRun:
         self.record_event("split_recorded", **result)
         return dict(result)
 
+    def record_splits_from_frames(
+        self,
+        dataset_id: str,
+        split_frames: Mapping[str, Any],
+        *,
+        row_id_column: str,
+    ) -> dict[str, dict[str, Any]]:
+        """Extract row IDs from actual split tables and record each partition.
+
+        This is convenient for pandas-like frames. For tensors, arrays or custom
+        datasets, pass the actual sample-ID iterable to record_split directly.
+        """
+        self._ensure_open()
+        self._require_dataset(dataset_id)
+        if not isinstance(split_frames, Mapping) or not split_frames:
+            raise ValueError("split_frames must map split names to non-empty split objects")
+        results: dict[str, dict[str, Any]] = {}
+        for split_name, frame in split_frames.items():
+            try:
+                identities = frame[row_id_column]
+            except (KeyError, TypeError, IndexError) as exc:
+                raise ValueError(
+                    f"Split {split_name!r} does not expose row-ID column {row_id_column!r}"
+                ) from exc
+            if hasattr(identities, "to_list"):
+                identities = identities.to_list()
+            elif hasattr(identities, "tolist"):
+                identities = identities.tolist()
+            results[str(split_name)] = self.record_split(
+                dataset_id, str(split_name), identities
+            )
+        return results
+
     def record_fit_operation(
         self,
         operation_name: str,
