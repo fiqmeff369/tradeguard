@@ -568,7 +568,7 @@ def record_huggingface_dataset(
         "column_names": list(columns) if columns is not None else None,
         "features": repr(features)[:2000] if features is not None else None,
         "fingerprint": getattr(dataset, "_fingerprint", None),
-        "format": _json_safe(getattr(dataset, "format", None)),
+        "format": (repr(getattr(dataset, "format"))[:1000] if getattr(dataset, "format", None) is not None else None),
         "split": split,
         "metadata": dict(metadata or {}),
     }
