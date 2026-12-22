@@ -1,13 +1,15 @@
-"""TradeGuard: practical validation utilities for trading ML systems."""
+"""TradeGuard: framework-neutral quality and provenance auditing for ML systems."""
 
 from tradeguard.data import DataValidationReport, validate_mtf_alignment, validate_ohlcv
 from tradeguard.execution import ExecutionConfig, Quote, RoundTripResult, simulate_round_trip
 from tradeguard.onnx_tools import ComparisonReport, compare_outputs, inspect_onnx, run_onnx
+from tradeguard.training import TrainingProvenanceError, TrainingRun, audit_training_manifest
 
 __all__ = [
-    "ComparisonReport", "DataValidationReport", "ExecutionConfig", "Quote", "RoundTripResult",
+    "ComparisonReport", "DataValidationReport", "ExecutionConfig", "Quote",
+    "RoundTripResult", "TrainingProvenanceError", "TrainingRun",
     "compare_outputs", "inspect_onnx", "run_onnx", "simulate_round_trip",
-    "validate_mtf_alignment", "validate_ohlcv",
+    "audit_training_manifest", "validate_mtf_alignment", "validate_ohlcv",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.7.0"

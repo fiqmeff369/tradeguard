@@ -1,0 +1,306 @@
+# Generic training provenance and framework integrations
+
+TradeGuard v0.7.0 adds a framework-neutral runtime provenance API. It is intended
+for machine-learning and trading-AI projects regardless of model architecture,
+market, asset class, or framework.
+
+## What is recorded
+
+A TrainingRun manifest can connect:
+
+- a unique run ID, UTC start/end times, success/failure status and training entrypoint;
+- local Git revision, Python/platform information and installed framework versions;
+- user-supplied training configuration, seeds and run metadata;
+- dataset paths, file SHA-256, byte size, format, CSV row count and ordered columns;
+- exact train/validation/test sample-ID digests and cross-split overlaps;
+- preprocessing fit calls and whether their supplied sample IDs are contained in
+  the registered training split;
+- transformation names, input/output dataset references, library and parameters;
+- feature names, order, dtypes and target columns;
+- exported model artifact paths, formats, SHA-256 hashes and byte sizes.
+
+The manifest uses the schema identifier tradeguard.training-run-manifest
+(version 1). It is separate from the existing tradeguard.dataset-manifest
+used by Quick Audit for CSV row-level temporal checks.
+
+## Framework-neutral quick start
+
+Call load_dataset at the point where the pipeline passes its source file to
+the data loader. Record the exact row IDs created by the actual split operation.
+Then wrap fit calls and register the exported model:
+
+~~~python
+from pathlib import Path
+
+import pandas as pd
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+
+from tradeguard.training import TrainingRun
+from tradeguard.integrations import fit_sklearn
+
+PROJECT = Path(__file__).resolve().parent
+
+with TrainingRun(
+    PROJECT,
+    framework="scikit-learn",
+    training_entrypoint="train.py",
+    config={"model": "LogisticRegression", "C": 1.0},
+    seed={"python": 42, "numpy": 42},
+) as run:
+    dataset_id, frame = run.load_dataset(
+        "data/final_training_rows.csv",
+        pd.read_csv,
+        role="final-training-table",
+    )
+
+    # Capture partition IDs from the same loaded table. Since the source is CSV,
+    # Quick Audit can later recompute these split digests from the original bytes.
+    run.record_partitions_from_frame(
+        dataset_id,
+        frame,
+        split_column="split",
+        row_id_column="sample_id",
+        split_values={"train": "train", "validation": "validation"},
+    )
+    train_ids = frame.loc[frame["split"] == "train", "sample_id"].tolist()
+
+    X_train = frame.loc[frame["split"] == "train", ["feature_a", "feature_b"]]
+    y_train = frame.loc[frame["split"] == "train", "target"]
+
+    scaler = StandardScaler()
+    run.fit_preprocessor(
+        scaler,
+        X_train,
+        dataset_id=dataset_id,
+        fit_row_ids=train_ids,
+        library="scikit-learn",
+    )
+    X_scaled = run.apply_transform(
+        "StandardScaler.transform",
+        X_train,
+        scaler.transform,
+        input_dataset_ids=[dataset_id],
+        library="scikit-learn",
+        parameters={"with_mean": True, "with_std": True},
+    )
+
+    model = LogisticRegression(C=1.0, random_state=42)
+    fit_sklearn(
+        run,
+        model,
+        X_scaled,
+        y_train,
+        dataset_id=dataset_id,
+        train_row_ids=train_ids,
+        parameters={"C": 1.0},
+    )
+
+    # Save the trained model using the project's preferred serialization.
+    # Register its exact output file after the save has completed.
+    # run.record_model_artifact("artifacts/model.joblib", framework="scikit-learn")
+~~~
+
+Use the row IDs from the real arrays, frames, tensors or dataset subsets passed
+to each operation. Do not create placeholder IDs solely to make a check pass.
+
+## Framework adapters
+
+The adapters are deliberately thin. They do not require all frameworks to be
+installed, and they do not monkey-patch a process.
+
+### PyTorch
+
+PyTorch has no universal fit method because training loops are user-defined.
+Wrap the actual loop callable:
+
+~~~python
+from tradeguard.integrations import run_pytorch_training
+
+run_pytorch_training(
+    run,
+    lambda: train_loop(model, train_loader, optimizer, epochs=20),
+    model=model,
+    train_dataset=train_loader,
+    dataset_id=dataset_id,
+    train_row_ids=train_sample_ids,
+    parameters={"epochs": 20, "optimizer": "AdamW"},
+)
+~~~
+
+For Subset, custom samplers or distributed training, pass the exact IDs
+represented by the samples used for fitting. A dataset object's length alone
+does not prove which examples were visited.
+
+### TensorFlow / Keras
+
+~~~python
+from tradeguard.integrations import fit_keras
+
+history = fit_keras(
+    run,
+    model,
+    x_train,
+    y_train,
+    dataset_id=dataset_id,
+    train_row_ids=train_sample_ids,
+    fit_kwargs={"epochs": 20, "batch_size": 256, "shuffle": False},
+    parameters={"optimizer": "adam"},
+)
+~~~
+
+### scikit-learn
+
+~~~python
+from tradeguard.integrations import fit_sklearn
+
+fit_sklearn(
+    run,
+    estimator,
+    X_train,
+    y_train,
+    dataset_id=dataset_id,
+    train_row_ids=train_sample_ids,
+    parameters={"estimator": type(estimator).__name__},
+)
+~~~
+
+### XGBoost
+
+~~~python
+from tradeguard.integrations import train_xgboost
+
+booster = train_xgboost(
+    run,
+    {"max_depth": 6, "eta": 0.05, "objective": "binary:logistic"},
+    dtrain,
+    dataset_id=dataset_id,
+    train_row_ids=train_sample_ids,
+    num_boost_round=500,
+)
+~~~
+
+Install only the framework extra needed by the project, for example
+pip install tradeguard-toolkit[pytorch],
+pip install tradeguard-toolkit[tensorflow],
+pip install tradeguard-toolkit[sklearn], or
+pip install tradeguard-toolkit[xgboost]. The wrappers are lazy and the core
+provenance recorder does not require those framework packages.
+
+## Custom pipelines
+
+For a custom training stack, call the same lifecycle methods directly:
+
+~~~python
+from tradeguard.training import TrainingRun
+
+with TrainingRun(PROJECT, framework="custom", training_entrypoint="train.py") as run:
+    dataset_id, data = run.load_dataset("data/train.parquet", custom_loader)
+    run.record_split(dataset_id, "train", train_sample_ids)
+    run.record_preprocessing_fit(
+        "custom_normalizer",
+        dataset_id=dataset_id,
+        fit_row_ids=train_sample_ids,
+        library="my-ml-package",
+        parameters={"method": "robust"},
+    )
+    features = run.apply_transform(
+        "feature_builder",
+        data,
+        build_features,
+        input_dataset_ids=[dataset_id],
+        library="my-feature-library",
+        parameters={"lookback": 128},
+    )
+    run.record_feature_schema(
+        ["open", "high", "low", "close"],
+        dtypes={"open": "float32", "high": "float32"},
+        target_columns=["target"],
+    )
+    run.record_event("custom_training_step", optimizer="custom", epochs=40)
+    # Train and save model here.
+    run.record_model_artifact("artifacts/model.bin", framework="custom")
+~~~
+
+record_framework_dataset() can also capture the type, length and shape
+metadata of framework objects such as a PyTorch Dataset/DataLoader or a
+TensorFlow dataset. Opaque sample identities still need to be supplied by the
+pipeline.
+
+## Provenance and audit boundaries
+
+This is runtime instrumentation, not process-wide surveillance. TradeGuard does
+not guess which files an arbitrary program opened, patch hidden framework
+internals, or infer sample identities from tensor values. The strongest workflow
+routes the real loader and fit calls through TradeGuard and provides the exact
+stable sample IDs from the pipeline's actual split outputs.
+
+The loader wrapper hashes the source before calling the supplied data-loader function,
+then re-hashes it when the loader returns. This binds the recorded source bytes to
+that call boundary, although TradeGuard cannot prove that an arbitrary loader
+implementation did not ignore its path argument. It also captures loaded-object
+type, length and shape metadata.
+
+For CSV datasets, record_partitions_from_frame() extracts sample IDs from the
+actual loaded frame and records the split-column contract. The reproducibility
+audit can then re-read the registered CSV with a disk-backed identity index and
+recompute each split's row-ID multiset digest and count. This fails when a
+partition's IDs do not match the source file, or when source split labels or
+sample IDs are missing. For Parquet, Arrow, database and custom formats, register
+the exact loader and provide the row IDs to the split hooks; source-level
+recomputation for those formats is not yet built in.
+
+A split digest proves the order-independent multiset of IDs supplied to the
+split hook. A fit membership result is PASS only when exact fit IDs were
+supplied and are contained in the registered split. Missing IDs remain
+NOT_VERIFIABLE, never silently PASS.
+
+To audit a saved training-run manifest independently:
+
+~~~python
+from tradeguard.training import audit_training_manifest
+
+report = audit_training_manifest(
+    PROJECT,
+    manifest_json="artifacts/tradeguard_training_manifest.json",
+    expected_run_id="the-run-id-you-expect",
+)
+print(report["status"], report["checks"])
+~~~
+
+Quick Audit can run the same verification when the project-root
+tradeguard_audit.json contains:
+
+~~~json
+{
+  "training_run_manifest_audit": {
+    "manifest_json": "artifacts/tradeguard_training_manifest.json",
+    "expected_run_id": "the-run-id-you-expect",
+    "require_completed": true
+  }
+}
+~~~
+
+The audit re-hashes every registered dataset and model artifact, verifies the
+run status and ID, checks split digest metadata and overlap reports, and
+reviews preprocessing/model fit membership. Changed or missing files and
+failed fit membership are FAIL findings. Missing sample-ID evidence is a
+WARNING, not PASS.
+
+The manifest captures the local Git revision when available, and hashes the
+declared training entrypoint plus common project/dependency files when present.
+The audit re-hashes those files to detect later changes. It does not archive
+the complete source tree or guarantee that the code revision was the only code
+executed. Runtime package versions are recorded for the four supported
+frameworks; a full environment lock or container image is not embedded.
+User-supplied seeds and configuration are recorded; the library does not reset
+global random generators. Model artifact hashes bind
+the manifest to the saved bytes but do not prove that the model is accurate or
+safe. The manifest is not signed, so a party able to replace both an artifact
+and the manifest can rewrite that evidence. Reproducibility also depends on
+hardware, libraries, nondeterministic kernels, data access and runtime
+conditions outside the manifest.
+
+For temporal leakage and split chronology, continue to run the existing
+row-level temporal audit. The training manifest complements those checks; it
+does not replace them.

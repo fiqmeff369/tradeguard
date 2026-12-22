@@ -2,17 +2,18 @@
 
 **Open-source validation utilities for trading machine-learning systems.**
 
-TradeGuard helps developers inspect three failure points that often get treated separately:
+TradeGuard helps developers inspect four failure points that often get treated separately:
 
 1. **Model deployment:** does an ONNX graph expose the expected inputs and outputs, and do its numerical outputs match a reference implementation?
 2. **Market data and leakage:** are OHLCV bars internally consistent, were multi-timeframe features available at decision time, and do declared train/validation/test splits respect chronology and purge gaps?
 3. **Execution assumptions:** how do bid/ask spread, adverse slippage, commission, and swap affect a simple round trip?
+4. **Training provenance:** can the saved model be traced to the exact registered dataset bytes, split sample IDs, preprocessing fit inputs, run configuration and model artifact?
 
 TradeGuard is a set of composable Python utilities, not an automated trading system, a broker, or a profitability guarantee.
 
 ## Current status
 
-0.6.0 — interprocedural provenance and training-manifest release. TradeGuard traces selected training-row provenance through project-local helper functions and imports, exports cryptographic dataset manifests from training pipelines, and binds manifest hashes, split counts and row-ID digests to the row-level audit. Static analysis and manifest evidence have explicit scope limits; neither guarantees runtime behavior.
+0.7.0 — universal training provenance and framework integration. TradeGuard now offers a framework-neutral runtime manifest and thin instrumentation adapters for PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom training loops. It connects registered dataset bytes, exact split sample IDs, preprocessing fit membership, transformations, feature schemas, training configuration, code/runtime metadata and exported model hashes. The API is documented in [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
 
 ## Install
 
@@ -223,6 +224,34 @@ result = simulate_round_trip(
 print(result.to_dict())
 ```
 
+
+## Universal training provenance (v0.7.0)
+
+TradeGuard is designed as a universal auditor for machine-learning and trading-AI
+projects, not a framework- or model-specific tool. The v0.7.0 runtime recorder
+connects dataset snapshots, actual sample IDs from split operations, preprocessing
+fit inputs, transformations, feature schemas, training configuration, framework
+versions, code revision and model artifact hashes.
+
+Framework adapters are provided for PyTorch custom loops, TensorFlow/Keras,
+scikit-learn and XGBoost. Custom pipelines can use the same lifecycle API without
+adding a framework dependency. Start with the
+[framework integration guide](docs/TRAINING_INTEGRATIONS.md).
+
+The wrappers observe calls explicitly routed through TradeGuard; they do not
+patch arbitrary processes or infer hidden sample IDs. For CSV projects,
+record_partitions_from_frame() extracts IDs from the actual loaded split table,
+and Quick Audit independently recomputes each split digest from the registered
+source CSV. Missing identity evidence remains NOT_VERIFIABLE, never PASS.
+Parquet, Arrow, database and custom sources can provide exact IDs through the
+same hooks, but source-format-specific digest recomputation is not yet available.
+
+The run also hashes its declared training entrypoint and common dependency
+files when present. Quick Audit re-checks these, the registered dataset and
+model artifacts, run status, split overlap and fit membership. This is integrity
+evidence, not a signed attestation or a guarantee that arbitrary uninstrumented
+code loaded the registered data. See the framework integration guide for the
+complete configuration.
 
 ## Training-pipeline provenance and dataset manifests
 

@@ -13,7 +13,7 @@ import customtkinter as ctk
 from tradeguard.project_audit import run_quick_audit, scan_project
 
 APP_NAME = "TradeGuard Studio"
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 REPORT_DIR = Path.home() / ".tradeguard" / "reports"
 REPORT_FILE = REPORT_DIR / "history.json"
 
