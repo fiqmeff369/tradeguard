@@ -51,7 +51,7 @@ When input types and dimensions are supported and fully static, TradeGuard also 
 
 ### Python pipeline leakage heuristics
 
-When Python source files are present, TradeGuard scans for selected patterns such as negative shifts, backfills, centered rolling windows, `fit_transform`, random train/test splits and future indexing. Matches are WARNING-level review items with file and line references; some may be intentional label construction. No matches are marked NOT RUN rather than PASS because static pattern scanning cannot prove that a pipeline is leakage-free. It does not yet validate all scaler fit boundaries or infer train/validation/test date splits.
+When Python source files are present, TradeGuard scans for selected patterns such as negative shifts, backfills, centered rolling windows, `fit_transform`, random train/test splits and future indexing. Matches are WARNING-level review items with file and line references; some may be intentional label construction. No matches are marked NOT RUN rather than PASS because static pattern scanning cannot prove that a pipeline is leakage-free. If `tradeguard_audit.json` declares temporal split boundaries, TradeGuard also checks train → validation → test chronology and the configured purge gap. This validates declared metadata only; it does not inspect which rows the training code actually assigned or prove scaler fit boundaries.
 
 ### Explicit execution scenarios
 
@@ -59,6 +59,12 @@ An optional `tradeguard_audit.json` file in the project root can define one or m
 
 ```json
 {
+  "temporal_splits": {
+    "train": {"start": "2024-01-01", "end": "2025-01-01"},
+    "validation": {"start": "2025-01-01T01:30:00Z", "end": "2025-07-01"},
+    "test": {"start": "2025-07-01T01:30:00Z", "end": "2026-01-01"},
+    "purge_minutes": 90
+  },
   "execution_scenarios": [
     {
       "name": "XAUUSD long example",
@@ -98,7 +104,7 @@ Audit history is stored locally in the user's `.tradeguard/reports` folder and c
 
 ## Current limitations
 
-- Leakage scanning is heuristic and does not yet prove label, scaling, feature-generation or temporal split safety.
+- Leakage scanning is heuristic and does not prove label, scaling or feature-generation safety. Temporal split validation checks declared boundaries and purge gaps only, not the actual row assignment in training code.
 - ONNX synthetic smoke tests are not representative input tests or PyTorch/ONNX/MT5 parity checks.
 - Execution scenarios use supplied assumptions and are not tick-level broker execution replay.
 - PyTorch-to-ONNX-to-MT5 parity still needs identical reference tensors and outputs from each runtime.
