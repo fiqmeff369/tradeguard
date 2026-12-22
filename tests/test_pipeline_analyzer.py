@@ -65,7 +65,7 @@ def test_ast_traces_feature_engineering_and_target_column_selection(tmp_path: Pa
     assert "target_column_in_feature_selection" in rules
     assert any(event["kind"] == "feature_transform" for event in report["documents"][0]["feature_transform_events"])
     assert any(
-        edge["source"] == "X_train" and edge["output"] == "features"
+        edge["source"] == "frame" and edge["output"] == "features"
         for edge in report["documents"][0]["data_flow"]["direct_edges"]
     )
 
@@ -151,6 +151,10 @@ def test_training_variables_are_traced_through_custom_names_and_transforms(tmp_p
     assert "scaler_fit_scope_unverified" not in _rules(report)
     assert "X_a" in report["documents"][0]["summary"]["training_variables_traced"]
     assert "X_features" in report["documents"][0]["summary"]["training_variables_traced"]
+    assert any(
+        edge["source"] == "X_a" and edge["output"] == "X_features"
+        for edge in report["documents"][0]["data_flow"]["direct_edges"]
+    )
 
 
 def test_kfold_is_not_assumed_temporal_even_without_shuffle(tmp_path: Path):
