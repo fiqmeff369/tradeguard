@@ -386,6 +386,8 @@ def run_quick_audit(folder: str | Path) -> dict[str, Any]:
             continue
         try:
             config = json.loads(config_path.read_text(encoding="utf-8"))
+            if not isinstance(config, dict):
+                raise ValueError("The top-level JSON value must be an object")
             if "temporal_splits" in config:
                 split_report = validate_temporal_splits(config)
                 results.append({
@@ -400,7 +402,7 @@ def run_quick_audit(folder: str | Path) -> dict[str, Any]:
                 "status": execution["status"], "summary": execution["summary"],
                 "details": execution,
             })
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
             results.append({
                 "file": item["relative_path"], "check": "Execution audit configuration",
                 "status": "FAIL", "summary": "TradeGuard audit configuration could not be read as valid JSON.",
