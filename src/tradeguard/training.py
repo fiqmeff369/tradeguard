@@ -190,6 +190,11 @@ def _csv_split_identity_digests(
                 name: _row_id_digest(connection, "source", name)
                 for name in normalized
             }
+            cross_split_overlap_count = int(connection.execute(
+                "SELECT COUNT(*) FROM ("
+                "SELECT row_id FROM row_identity WHERE dataset_id = 'source' "
+                "GROUP BY row_id HAVING COUNT(DISTINCT split_name) > 1)"
+            ).fetchone()[0])
         finally:
             connection.close()
     return {
@@ -198,6 +203,7 @@ def _csv_split_identity_digests(
         "row_id_digests": digests,
         "missing_row_ids": missing_ids,
         "unmapped_split_labels": unknown_labels,
+        "cross_split_overlap_count": cross_split_overlap_count,
     }
 
 
@@ -1269,6 +1275,20 @@ def audit_training_manifest(
             continue
 
         source_ok = True
+        if (
+            isinstance(dataset.get("row_count"), int)
+            and dataset["row_count"] != source_identity["row_count"]
+        ):
+            source_ok = False
+            errors.append(
+                f"Dataset {dataset_id!r} source CSV row count differs from the registered snapshot."
+            )
+        if source_identity["cross_split_overlap_count"]:
+            source_ok = False
+            errors.append(
+                f"Dataset {dataset_id!r} source CSV contains "
+                f"{source_identity['cross_split_overlap_count']} sample IDs assigned to more than one split."
+            )
         if source_identity["missing_row_ids"]:
             source_ok = False
             errors.append(
