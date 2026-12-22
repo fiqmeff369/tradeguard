@@ -365,6 +365,11 @@ def available_dataset_formats() -> tuple[str, ...]:
     return tuple(sorted(_ADAPTERS))
 
 
+def registered_dataset_extensions() -> tuple[str, ...]:
+    """Return all registered file suffixes, including custom adapter extensions."""
+    return tuple(sorted(_EXTENSION_FORMATS))
+
+
 register_dataset_format_adapter(CsvDatasetAdapter())
 register_dataset_format_adapter(JsonLinesDatasetAdapter())
 for _format_name, _extensions in (
