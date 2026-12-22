@@ -128,3 +128,22 @@ def test_large_source_is_not_loaded_or_marked_as_pass(tmp_path: Path):
     assert report["status"] == "WARNING"
     assert report["documents"][0]["status"] == "NOT RUN"
     assert report["documents"][0]["reason"] == "source_size_limit"
+
+
+def test_training_variables_are_traced_through_custom_names_and_transforms(tmp_path: Path):
+    (tmp_path / "train.py").write_text(
+        "from sklearn.preprocessing import StandardScaler\n"
+        "from sklearn.model_selection import train_test_split\n"
+        "X_a, X_b, y_a, y_b = train_test_split(X, y, shuffle=False)\n"
+        "X_features = X_a[['open', 'close']].rolling(3).mean()\n"
+        "scaler = StandardScaler()\n"
+        "scaled_train = scaler.fit_transform(X_features)\n",
+        encoding="utf-8",
+    )
+
+    report = analyze_pipeline_project(tmp_path)
+
+    assert "scaler_fit_non_training_input" not in _rules(report)
+    assert "scaler_fit_scope_unverified" not in _rules(report)
+    assert "X_a" in report["documents"][0]["summary"]["training_variables_traced"]
+    assert "X_features" in report["documents"][0]["summary"]["training_variables_traced"]
