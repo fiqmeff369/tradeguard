@@ -180,3 +180,72 @@ def test_onnx_smoke_fails_on_non_finite_output(tmp_path: Path, monkeypatch):
         "inputs": [{"name": "features", "dtype": "FLOAT", "shape": [1, 1]}]
     })
     assert report["status"] == "FAIL"
+
+
+def test_quick_audit_records_run_metadata_evidence_and_progress(tmp_path: Path):
+    pd.DataFrame({
+        "time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "open": [100.0, 101.0],
+        "high": [102.0, 103.0],
+        "low": [99.0, 100.0],
+        "close": [101.0, 102.0],
+        "volume": [10, 12],
+    }).to_csv(tmp_path / "XAUUSD_M1.csv", index=False)
+    progress = []
+
+    result = run_quick_audit(
+        tmp_path,
+        progress_callback=progress.append,
+        csv_chunksize=1,
+        quantile_sample_size=2,
+    )
+
+    assert result["audit_version"] == "0.4.1"
+    assert result["run_id"]
+    assert result["completed_at"]
+    assert result["duration_seconds"] >= 0
+    assert result["audit_settings"]["csv_chunksize"] == 1
+    assert result["engine"]["pandas_version"] == pd.__version__
+    profile = next(item for item in result["results"] if item["check"] == "Dataset profile")
+    assert profile["evidence"]["source"]["relative_path"] == "XAUUSD_M1.csv"
+    assert profile["evidence"]["source"]["size_bytes"] > 0
+    assert profile["evidence"]["source"]["sha256"] is None
+    assert progress[-1]["phase"] == "audit_complete"
+
+
+def test_project_discovery_reports_when_file_limit_is_reached(tmp_path: Path):
+    (tmp_path / "a.csv").write_text("time,open,high,low,close\\n", encoding="utf-8")
+    (tmp_path / "b.onnx").write_bytes(b"not a real onnx")
+
+    result = scan_project(tmp_path, max_files=1)
+
+    assert result["total_files"] == 1
+    assert result["scan_truncated"] is True
+
+
+def test_quick_audit_warns_when_source_changes_after_discovery(tmp_path: Path):
+    csv_path = tmp_path / "bars_M1.csv"
+    pd.DataFrame({
+        "time": ["2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"],
+        "open": [100.0, 101.0],
+        "high": [102.0, 103.0],
+        "low": [99.0, 100.0],
+        "close": [101.0, 102.0],
+        "volume": [10, 12],
+    }).to_csv(csv_path, index=False)
+
+    def mutate_after_file(payload):
+        if payload.get("phase") == "file_complete":
+            csv_path.write_text(csv_path.read_text(encoding="utf-8") + "\\n", encoding="utf-8")
+
+    result = run_quick_audit(tmp_path, progress_callback=mutate_after_file)
+    stability = next(item for item in result["results"] if item["check"] == "Source file stability")
+    assert stability["status"] == "WARNING"
+    assert stability["evidence"]["source"]["source_changed_since_discovery"] is True
+
+
+def test_quick_audit_rejects_invalid_runtime_limits(tmp_path: Path):
+    import pytest
+
+    with pytest.raises(ValueError, match="csv_chunksize"):
+        run_quick_audit(tmp_path, csv_chunksize=0)
