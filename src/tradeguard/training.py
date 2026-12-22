@@ -325,17 +325,17 @@ def _infer_sample_count(value: Any, *, framework: str | None = None) -> int | No
     if isinstance(value, (list, tuple)):
         if not value:
             return 0
-        # Lists/tuples of parallel input arrays must agree on their first axis.
-        nested_counts = [
-            _infer_sample_count(item, framework=framework)
-            for item in value
-        ]
-        if all(item is not None for item in nested_counts) and len(set(nested_counts)) == 1:
-            return nested_counts[0]
-        # A list of records or a plain sequence represents one sample per element.
-        if any(item is None for item in nested_counts):
-            return len(value)
-        return None
+        # Lists/tuples of parallel tensor/array inputs must agree on their first axis.
+        if all(getattr(item, "shape", None) is not None for item in value):
+            nested_counts = [
+                _infer_sample_count(item, framework=framework)
+                for item in value
+            ]
+            if all(item is not None for item in nested_counts) and len(set(nested_counts)) == 1:
+                return nested_counts[0]
+            return None
+        # Plain Python lists/tuples are treated as one sample per element.
+        return len(value)
 
     try:
         count = int(len(value))
