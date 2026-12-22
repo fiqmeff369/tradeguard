@@ -142,10 +142,11 @@ def _csv_split_identity_digests(
         connection = sqlite3.connect(Path(temp_dir) / "identities.sqlite3")
         try:
             connection.execute(
-                "CREATE TABLE identities (split_name TEXT NOT NULL, row_id TEXT NOT NULL, "
-                "occurrences INTEGER NOT NULL, PRIMARY KEY(split_name, row_id))"
+                "CREATE TABLE identities (dataset_id TEXT NOT NULL, split_name TEXT NOT NULL, "
+                "row_id TEXT NOT NULL, occurrences INTEGER NOT NULL, "
+                "PRIMARY KEY(dataset_id, split_name, row_id))"
             )
-            batch: list[tuple[str, str]] = []
+            batch: list[tuple[str, str, str]] = []
             with path.open("r", encoding="utf-8-sig", newline="") as handle:
                 reader = csv.DictReader(handle)
                 fieldnames = reader.fieldnames or []
@@ -170,18 +171,18 @@ def _csv_split_identity_digests(
                         missing_ids += 1
                         continue
                     counts[split_name] += 1
-                    batch.append((split_name, row_id))
+                    batch.append(("source", split_name, row_id))
                     if len(batch) >= 5000:
                         connection.executemany(
-                            "INSERT INTO identities(split_name, row_id, occurrences) VALUES (?, ?, 1) "
-                            "ON CONFLICT(split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                            "INSERT INTO identities(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
+                            "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
                             batch,
                         )
                         batch.clear()
             if batch:
                 connection.executemany(
-                    "INSERT INTO identities(split_name, row_id, occurrences) VALUES (?, ?, 1) "
-                    "ON CONFLICT(split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                    "INSERT INTO identities(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
+                    "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
                     batch,
                 )
             connection.commit()
