@@ -54,11 +54,16 @@ with TrainingRun(
         role="final-training-table",
     )
 
-    # These IDs must come from the exact split outputs used below.
+    # Capture partition IDs from the same loaded table. Since the source is CSV,
+    # Quick Audit can later recompute these split digests from the original bytes.
+    run.record_partitions_from_frame(
+        dataset_id,
+        frame,
+        split_column="split",
+        row_id_column="sample_id",
+        split_values={"train": "train", "validation": "validation"},
+    )
     train_ids = frame.loc[frame["split"] == "train", "sample_id"].tolist()
-    valid_ids = frame.loc[frame["split"] == "validation", "sample_id"].tolist()
-    run.record_split(dataset_id, "train", train_ids)
-    run.record_split(dataset_id, "validation", valid_ids)
 
     X_train = frame.loc[frame["split"] == "train", ["feature_a", "feature_b"]]
     y_train = frame.loc[frame["split"] == "train", "target"]
@@ -233,13 +238,22 @@ stable sample IDs from the pipeline's actual split outputs.
 The loader wrapper hashes the source before calling the supplied data-loader function,
 then re-hashes it when the loader returns. This binds the recorded source bytes to
 that call boundary, although TradeGuard cannot prove that an arbitrary loader
-implementation did not ignore its path argument. The wrapper also captures basic
-loaded-object type, length and shape metadata. The loader wrapper verifies
-that the file hash is unchanged when the loader returns. A split digest proves
-the order-independent multiset of IDs supplied to record_split. A fit
-membership result is PASS only when exact fit IDs were supplied and are
-contained in the registered split. Missing IDs remain NOT_VERIFIABLE, never
-silently PASS.
+implementation did not ignore its path argument. It also captures loaded-object
+type, length and shape metadata.
+
+For CSV datasets, record_partitions_from_frame() extracts sample IDs from the
+actual loaded frame and records the split-column contract. The reproducibility
+audit can then re-read the registered CSV with a disk-backed identity index and
+recompute each split's row-ID multiset digest and count. This fails when a
+partition's IDs do not match the source file, or when source split labels or
+sample IDs are missing. For Parquet, Arrow, database and custom formats, register
+the exact loader and provide the row IDs to the split hooks; source-level
+recomputation for those formats is not yet built in.
+
+A split digest proves the order-independent multiset of IDs supplied to the
+split hook. A fit membership result is PASS only when exact fit IDs were
+supplied and are contained in the registered split. Missing IDs remain
+NOT_VERIFIABLE, never silently PASS.
 
 To audit a saved training-run manifest independently:
 
@@ -273,10 +287,14 @@ reviews preprocessing/model fit membership. Changed or missing files and
 failed fit membership are FAIL findings. Missing sample-ID evidence is a
 WARNING, not PASS.
 
-The manifest captures the local Git revision when available, but it does not
-archive the complete source tree or guarantee that the code revision was the
-only code executed. User-supplied seeds and configuration are recorded; the
-library does not reset global random generators. Model artifact hashes bind
+The manifest captures the local Git revision when available, and hashes the
+declared training entrypoint plus common project/dependency files when present.
+The audit re-hashes those files to detect later changes. It does not archive
+the complete source tree or guarantee that the code revision was the only code
+executed. Runtime package versions are recorded for the four supported
+frameworks; a full environment lock or container image is not embedded.
+User-supplied seeds and configuration are recorded; the library does not reset
+global random generators. Model artifact hashes bind
 the manifest to the saved bytes but do not prove that the model is accurate or
 safe. The manifest is not signed, so a party able to replace both an artifact
 and the manifest can rewrite that evidence. Reproducibility also depends on
