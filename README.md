@@ -239,15 +239,19 @@ adding a framework dependency. Start with the
 [framework integration guide](docs/TRAINING_INTEGRATIONS.md).
 
 The wrappers observe calls explicitly routed through TradeGuard; they do not
-patch arbitrary processes or infer hidden sample IDs. Exact fit membership is
-only PASS when the pipeline supplies its real sample IDs. Missing identity
-evidence remains NOT_VERIFIABLE.
+patch arbitrary processes or infer hidden sample IDs. For CSV projects,
+record_partitions_from_frame() extracts IDs from the actual loaded split table,
+and Quick Audit independently recomputes each split digest from the registered
+source CSV. Missing identity evidence remains NOT_VERIFIABLE, never PASS.
+Parquet, Arrow, database and custom sources can provide exact IDs through the
+same hooks, but source-format-specific digest recomputation is not yet available.
 
-To verify the saved evidence in Quick Audit, add a training_run_manifest_audit
-object to tradeguard_audit.json with the manifest path and, preferably, the
-expected run ID. Quick Audit re-hashes the registered dataset and model files
-and checks run status, split overlap and fit membership. See the framework
-integration guide for the complete configuration.
+The run also hashes its declared training entrypoint and common dependency
+files when present. Quick Audit re-checks these, the registered dataset and
+model artifacts, run status, split overlap and fit membership. This is integrity
+evidence, not a signed attestation or a guarantee that arbitrary uninstrumented
+code loaded the registered data. See the framework integration guide for the
+complete configuration.
 
 ## Training-pipeline provenance and dataset manifests
 
