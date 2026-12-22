@@ -1,6 +1,6 @@
 # Generic training provenance and framework integrations
 
-TradeGuard v0.8.0 adds a framework-neutral runtime provenance API. It is intended
+TradeGuard v0.9.0 adds a framework-neutral runtime provenance API. It is intended
 for machine-learning and trading-AI projects regardless of model architecture,
 market, asset class, or framework.
 
@@ -107,8 +107,9 @@ to each operation. Do not create placeholder IDs solely to make a check pass.
 
 ## Dataset formats and streaming source audits
 
-The default adapters use the Python standard library for CSV and JSON Lines.
-Parquet, Feather and Arrow IPC use the optional PyArrow dependency.
+The built-in adapters use the Python standard library for CSV, JSON Lines and
+read-only SQLite tables/views. Parquet, Feather and Arrow IPC use PyArrow;
+HDF5 uses h5py. Both scientific-format dependencies are optional.
 
 Install Arrow support with:
 
@@ -116,11 +117,48 @@ Install Arrow support with:
 pip install tradeguard-toolkit[arrow]
 ~~~
 
-Supported suffixes are .csv, .jsonl, .ndjson, .parquet, .pq, .feather,
-.arrow and .ipc. Metadata inspection records row count and columns. Source split
+Install HDF5 support with:
+
+~~~bash
+pip install tradeguard-toolkit[hdf5]
+~~~
+
+Supported suffixes are .csv, .jsonl, .ndjson, .sqlite, .sqlite3, .db,
+.parquet, .pq, .feather, .arrow, .ipc, .h5 and .hdf5. SQLite reads a
+single table/view automatically; when a database contains multiple tables,
+supply format_options={"table": "training_rows"}. HDF5 expects a group whose
+direct child datasets share one row dimension; select the group using
+format_options={"group": "/training"}. Both adapters stream only selected
+columns in bounded batches. Metadata inspection records row count and columns.
+
+For desktop Quick Audit, select a table or group per source file in
+tradeguard_audit.json:
+
+~~~json
+{
+  "dataset_format_options": {
+    "datasets/prices.sqlite": {
+      "table": "training_rows",
+      "batch_size": 8192
+    },
+    "datasets/features.h5": {
+      "group": "/training",
+      "batch_size": 4096
+    }
+  }
+}
+~~~
+
+The keys may be project-relative paths or unique file names. Explicit source
+selection is required when a SQLite database has multiple tables/views or an
+HDF5 file has its tabular datasets inside a non-root group. TradeGuard never
+guesses which table/group is the training dataset.
+
+Source split
 audits stream selected identity columns in batches and use a temporary SQLite
 index for exact duplicate-aware row-ID digests; they do not need to materialize
-the entire dataset in memory for CSV, JSONL/NDJSON, Parquet, and Arrow IPC.
+the entire dataset in memory for CSV, JSONL/NDJSON, SQLite, Parquet, Feather,
+Arrow IPC, or supported columnar HDF5 groups.
 Feather V2/IPC is read in record batches; Feather V1 may require PyArrow's
 table reader fallback, which can materialize that file in memory.
 
@@ -255,6 +293,16 @@ Optional integrations are packaged separately and imported only when called:
 As with the earlier adapters, these wrappers record only calls routed through
 TradeGuard. They do not patch framework internals or guess the sample IDs
 visited by custom samplers, distributed workers or filtered datasets.
+
+When the input object exposes an unambiguous sample dimension (for example,
+a pandas/NumPy array, XGBoost DMatrix, CatBoost Pool, Hugging Face Dataset,
+or a standard full-coverage PyTorch DataLoader), the fit adapter compares
+the number of supplied sample IDs with that input count. A mismatch records
+FAIL. For custom samplers, batched TensorFlow datasets, or other inputs whose
+sample cardinality cannot safely be inferred, the count check remains
+NOT_VERIFIABLE rather than guessing. Preprocessor fit calls use the same
+conservative count check and can block a fit when the supplied IDs do not
+match the observable input count.
 
 ## Custom pipelines
 

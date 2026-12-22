@@ -151,6 +151,20 @@ def test_audit_training_manifest_detects_dependency_file_change(tmp_path):
     assert report["checks"]["dependency_file_0"] == "FAIL"
 
 
+def test_audit_training_manifest_detects_fit_input_sample_count_mismatch(tmp_path):
+    manifest_path = _create_complete_run(tmp_path)
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload["fit_operations"][0].update({
+        "expected_sample_count": 99,
+        "fit_row_count": 2,
+        "sample_count_status": "FAIL",
+    })
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "FAIL"
+    assert report["checks"]["fit_1_sample_count"] == "FAIL"
+
+
 def test_audit_training_manifest_detects_expected_run_mismatch(tmp_path):
     _create_complete_run(tmp_path)
     report = audit_training_manifest(tmp_path, expected_run_id="another-run")

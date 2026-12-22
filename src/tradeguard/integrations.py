@@ -8,7 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Mapping
 
-from tradeguard.training import TrainingRun
+from tradeguard.training import TrainingRun, _infer_sample_count
 
 
 def _describe(value: Any) -> dict[str, Any]:
@@ -68,6 +68,11 @@ def _tracked_training_call(
             framework=framework,
             library=framework,
             parameters=parameters,
+            expected_sample_count=_infer_sample_count(
+                input_data,
+                framework="pytorch" if framework in {"pytorch", "lightning"} else framework,
+            ),
+            sample_count_verification_attempted=True,
         )
     elif row_ids is not None:
         raise ValueError("dataset_id is required when exact row_ids are supplied")

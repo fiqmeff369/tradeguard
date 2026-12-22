@@ -67,7 +67,7 @@ def _record_source_partitions(root: Path, source_name: str, format_name: str | N
 
 def test_builtin_registry_contains_standard_formats():
     formats = available_dataset_formats()
-    assert {"csv", "jsonl", "parquet", "feather", "arrow"}.issubset(set(formats))
+    assert {"csv", "jsonl", "sqlite", "parquet", "feather", "arrow", "hdf5"}.issubset(set(formats))
 
 
 def test_jsonl_inspection_and_column_projection(tmp_path):
@@ -247,3 +247,205 @@ def test_quick_audit_discovers_and_inspects_jsonl_dataset(tmp_path):
     assert result["status"] == "PASS"
     assert result["details"]["format"] == "jsonl"
     assert result["details"]["row_count"] == 2
+
+
+def _sqlite_rows(path: Path, *, extra_table: bool = False) -> None:
+    import sqlite3
+
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE training_rows "
+            "(sample_id TEXT NOT NULL, split TEXT NOT NULL, feature REAL NOT NULL)"
+        )
+        connection.executemany(
+            "INSERT INTO training_rows VALUES (?, ?, ?)",
+            [
+                ("row-1", "train", 1.5),
+                ("row-2", "train", 2.5),
+                ("row-3", "validation", 3.5),
+            ],
+        )
+        if extra_table:
+            connection.execute("CREATE TABLE metadata (key TEXT, value TEXT)")
+            connection.execute("INSERT INTO metadata VALUES ('source', 'fixture')")
+
+
+def test_sqlite_format_adapter_inspects_and_streams_table(tmp_path):
+    import sqlite3
+
+    source = tmp_path / "training.sqlite"
+    _sqlite_rows(source)
+    info = inspect_dataset_file(source)
+    assert info.format == "sqlite"
+    assert info.columns == ("sample_id", "split", "feature")
+    assert info.row_count == 3
+    rows = list(
+        iter_dataset_records(
+            source,
+            columns=["sample_id", "split"],
+            options={"batch_size": 2},
+        )
+    )
+    assert rows == [
+        {"sample_id": "row-1", "split": "train"},
+        {"sample_id": "row-2", "split": "train"},
+        {"sample_id": "row-3", "split": "validation"},
+    ]
+    # The adapter must open SQLite read-only.
+    with pytest.raises(sqlite3.OperationalError):
+        with sqlite3.connect(f"file:{source}?mode=ro", uri=True) as connection:
+            connection.execute("INSERT INTO training_rows VALUES ('x', 'train', 4.0)")
+
+
+def test_sqlite_requires_table_selection_when_database_is_ambiguous(tmp_path):
+    from tradeguard.dataset_formats import DatasetFormatError
+
+    source = tmp_path / "multiple.db"
+    _sqlite_rows(source, extra_table=True)
+    with pytest.raises(DatasetFormatError, match="must specify format_options"):
+        inspect_dataset_file(source)
+    info = inspect_dataset_file(source, options={"table": "training_rows"})
+    assert info.row_count == 3
+    assert info.columns == ("sample_id", "split", "feature")
+
+
+def test_sqlite_source_split_manifest_can_be_reaudited_and_discovered(tmp_path):
+    _project(tmp_path)
+    _sqlite_rows(tmp_path / "training.sqlite")
+    with TrainingRun(
+        tmp_path,
+        run_id="sqlite-source-run",
+        framework="custom",
+        training_entrypoint="train.py",
+    ) as run:
+        dataset_id = run.register_dataset(
+            "training.sqlite",
+            format_options={"table": "training_rows", "batch_size": 2},
+        )
+        run.record_partitions_from_source(
+            dataset_id,
+            split_column="split",
+            row_id_column="sample_id",
+            split_values={"train": "train", "validation": "validation"},
+        )
+        run.record_model_artifact("artifacts/model.bin")
+    manifest = tmp_path / "artifacts" / "tradeguard_training_manifest.json"
+    report = audit_training_manifest(tmp_path, manifest_json=manifest.relative_to(tmp_path).as_posix())
+    assert report["checks"]["dataset_training.sqlite_source_split_identity"] == "PASS"
+
+    discovered = scan_project(tmp_path)
+    item = next(entry for entry in discovered["files"] if entry["relative_path"] == "training.sqlite")
+    assert item["kind"] == "sqlite dataset"
+    quick_audit = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in quick_audit["results"]
+        if entry["file"] == "training.sqlite"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    # Quick Audit uses default adapter options; a single-table DB is required for this check.
+    assert result["status"] == "PASS"
+
+
+def test_quick_audit_uses_explicit_sqlite_table_options(tmp_path):
+    _sqlite_rows(tmp_path / "multiple.db", extra_table=True)
+    (tmp_path / "tradeguard_audit.json").write_text(
+        json.dumps({
+            "dataset_format_options": {
+                "multiple.db": {"table": "training_rows", "batch_size": 2}
+            }
+        }),
+        encoding="utf-8",
+    )
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "multiple.db"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "PASS"
+    assert result["details"]["row_count"] == 3
+
+
+def test_quick_audit_rejects_non_object_dataset_format_options(tmp_path):
+    _sqlite_rows(tmp_path / "training.sqlite")
+    (tmp_path / "tradeguard_audit.json").write_text(
+        json.dumps({"dataset_format_options": {"training.sqlite": "not-an-object"}}),
+        encoding="utf-8",
+    )
+    report = run_quick_audit(tmp_path)
+    result = next(
+        entry for entry in report["results"]
+        if entry["file"] == "training.sqlite"
+        and entry["check"] == "Dataset source-format inspection"
+    )
+    assert result["status"] == "FAIL"
+    assert "must be a JSON object" in result["details"]["error"]
+
+
+@pytest.mark.skipif(importlib.util.find_spec("h5py") is None, reason="h5py optional extra is not installed")
+def test_hdf5_format_adapter_streams_grouped_columns_and_reaudits(tmp_path):
+    import h5py
+    import numpy as np
+
+    _project(tmp_path)
+    source = tmp_path / "rows.h5"
+    with h5py.File(source, "w") as handle:
+        group = handle.create_group("training")
+        group.create_dataset("sample_id", data=np.asarray([b"row-1", b"row-2", b"row-3"]))
+        group.create_dataset("split", data=np.asarray([b"train", b"train", b"validation"]))
+        group.create_dataset("feature", data=np.asarray([1.5, 2.5, 3.5], dtype=np.float32))
+
+    info = inspect_dataset_file(source, options={"group": "/training"})
+    assert info.format == "hdf5"
+    assert set(info.columns) == {"sample_id", "split", "feature"}
+    assert info.row_count == 3
+    rows = list(
+        iter_dataset_records(
+            source,
+            columns=["sample_id", "split"],
+            options={"group": "training", "batch_size": 2},
+        )
+    )
+    assert rows == [
+        {"sample_id": "row-1", "split": "train"},
+        {"sample_id": "row-2", "split": "train"},
+        {"sample_id": "row-3", "split": "validation"},
+    ]
+
+    with TrainingRun(
+        tmp_path,
+        run_id="hdf5-source-run",
+        framework="custom",
+        training_entrypoint="train.py",
+    ) as run:
+        dataset_id = run.register_dataset(
+            "rows.h5",
+            format_options={"group": "/training", "batch_size": 2},
+        )
+        run.record_partitions_from_source(
+            dataset_id,
+            split_column="split",
+            row_id_column="sample_id",
+            split_values={"train": "train", "validation": "validation"},
+        )
+        run.record_model_artifact("artifacts/model.bin")
+    report = audit_training_manifest(tmp_path)
+    assert report["checks"]["dataset_rows.h5_source_split_identity"] == "PASS"
+
+    (tmp_path / "tradeguard_audit.json").write_text(
+        json.dumps({
+            "dataset_format_options": {
+                "rows.h5": {"group": "/training", "batch_size": 2}
+            }
+        }),
+        encoding="utf-8",
+    )
+    quick_report = run_quick_audit(tmp_path)
+    source_result = next(
+        item for item in quick_report["results"]
+        if item["file"] == "rows.h5"
+        and item["check"] == "Dataset source-format inspection"
+    )
+    assert source_result["status"] == "PASS"
+    assert source_result["details"]["row_count"] == 3
+

@@ -30,7 +30,7 @@ jobs:
       - name: Install desktop dependencies and build tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[desktop,onnx,test,arrow]"
+          python -m pip install -e ".[desktop,onnx,test,arrow,hdf5]"
           python -m pip install pyinstaller
 
       - name: Compile, import and test
@@ -41,7 +41,7 @@ jobs:
 
       - name: Build standalone desktop application
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --onedir --name TradeGuardStudio --paths src --collect-all customtkinter --collect-all onnxruntime --collect-all onnx --collect-all pyarrow src/tradeguard/desktop.py
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name TradeGuardStudio --paths src --collect-all customtkinter --collect-all onnxruntime --collect-all onnx --collect-all pyarrow --collect-all h5py src/tradeguard/desktop.py
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
@@ -58,7 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TradeGuard-Studio-Windows-Installer
-          path: dist/installer/TradeGuard-Setup-0.8.0.exe
+          path: dist/installer/TradeGuard-Setup-0.9.0.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -67,4 +67,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/installer/TradeGuard-Setup-0.8.0.exe
+          files: dist/installer/TradeGuard-Setup-0.9.0.exe

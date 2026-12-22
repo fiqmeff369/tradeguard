@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import json
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping, Protocol, Sequence
@@ -152,6 +153,240 @@ class JsonLinesDatasetAdapter:
         if row_count == 0:
             raise DatasetFormatError(f"JSON Lines dataset is empty: {path.name}")
         return DatasetFileInfo(self.format_name, tuple(columns), row_count)
+
+
+class SQLiteDatasetAdapter:
+    """Read-only, batched adapter for a table or view in a SQLite database."""
+
+    format_name = "sqlite"
+    extensions = (".sqlite", ".sqlite3", ".db")
+
+    @staticmethod
+    def _quote_identifier(value: str) -> str:
+        return '"' + str(value).replace('"', '""') + '"'
+
+    @staticmethod
+    def _connect(path: Path) -> Any:
+        uri = path.resolve().as_uri() + "?mode=ro"
+        return sqlite3.connect(uri, uri=True)
+
+    def _table(self, connection: Any, options: Mapping[str, Any] | None) -> str:
+        opts = dict(options or {})
+        requested = opts.get("table")
+        available = [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' "
+                "ORDER BY name"
+            )
+        ]
+        if requested is None:
+            if len(available) != 1:
+                raise DatasetFormatError(
+                    "SQLite source must specify format_options={'table': '...'} "
+                    f"when it contains {len(available)} tables/views."
+                )
+            return str(available[0])
+        table = str(requested)
+        if table not in available:
+            raise DatasetFormatError(
+                f"SQLite table/view {table!r} does not exist. Available: {available}"
+            )
+        return table
+
+    def inspect(
+        self, path: Path, *, options: Mapping[str, Any] | None = None
+    ) -> DatasetFileInfo:
+        connection = self._connect(path)
+        try:
+            table = self._table(connection, options)
+            quoted = self._quote_identifier(table)
+            columns = tuple(
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({quoted})")
+            )
+            if not columns:
+                raise DatasetFormatError(
+                    f"SQLite table/view {table!r} has no inspectable columns."
+                )
+            row_count = int(
+                connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+            )
+        except sqlite3.Error as exc:
+            raise DatasetFormatError(f"Could not inspect SQLite source: {exc}") from exc
+        finally:
+            connection.close()
+        return DatasetFileInfo(self.format_name, columns, row_count)
+
+    def iter_records(
+        self,
+        path: Path,
+        *,
+        columns: Sequence[str] | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        opts = dict(options or {})
+        batch_size = int(opts.get("batch_size", 8192))
+        if batch_size < 1 or batch_size > 1_000_000:
+            raise ValueError("SQLite batch_size must be between 1 and 1,000,000")
+        connection = self._connect(path)
+        try:
+            table = self._table(connection, opts)
+            quoted_table = self._quote_identifier(table)
+            available = tuple(
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({quoted_table})")
+            )
+            selected = tuple(columns) if columns is not None else available
+            missing = [column for column in selected if column not in available]
+            if missing:
+                raise DatasetFormatError(
+                    f"SQLite table {table!r} is missing requested columns: {missing}"
+                )
+            if not selected:
+                raise DatasetFormatError("SQLite source has no selected columns.")
+            projection = ", ".join(self._quote_identifier(item) for item in selected)
+            cursor = connection.execute(
+                f"SELECT {projection} FROM {quoted_table}"
+            )
+            while True:
+                rows = cursor.fetchmany(batch_size)
+                if not rows:
+                    break
+                for row in rows:
+                    yield dict(zip(selected, row))
+        except sqlite3.Error as exc:
+            raise DatasetFormatError(f"Could not stream SQLite source: {exc}") from exc
+        finally:
+            connection.close()
+
+
+class HDF5DatasetAdapter:
+    """Batched adapter for columnar HDF5 groups with a shared first dimension."""
+
+    format_name = "hdf5"
+    extensions = (".h5", ".hdf5")
+
+    @staticmethod
+    def _module() -> Any:
+        try:
+            import h5py
+        except ImportError as exc:
+            raise ImportError(
+                "HDF5 dataset support requires the optional dependency: "
+                "pip install tradeguard-toolkit[hdf5]"
+            ) from exc
+        return h5py
+
+    @staticmethod
+    def _group_name(options: Mapping[str, Any] | None) -> str:
+        value = str(dict(options or {}).get("group", "/"))
+        if not value.startswith("/"):
+            value = "/" + value
+        return value
+
+    @classmethod
+    def _describe_group(
+        cls, handle: Any, options: Mapping[str, Any] | None
+    ) -> tuple[Any, tuple[str, ...], int]:
+        h5py = cls._module()
+        group_name = cls._group_name(options)
+        if group_name not in handle:
+            raise DatasetFormatError(f"HDF5 group {group_name!r} does not exist.")
+        group = handle[group_name]
+        if not isinstance(group, h5py.Group):
+            raise DatasetFormatError(f"HDF5 path {group_name!r} is not a group.")
+        datasets = {
+            name: item
+            for name, item in group.items()
+            if isinstance(item, h5py.Dataset)
+        }
+        if not datasets:
+            raise DatasetFormatError(
+                f"HDF5 group {group_name!r} has no direct column datasets."
+            )
+        row_counts = set()
+        for name, dataset in datasets.items():
+            if dataset.ndim < 1:
+                raise DatasetFormatError(
+                    f"HDF5 column {name!r} is scalar; a row dimension is required."
+                )
+            row_counts.add(int(dataset.shape[0]))
+        if len(row_counts) != 1:
+            raise DatasetFormatError(
+                f"HDF5 columns in group {group_name!r} have different row counts: "
+                f"{sorted(row_counts)}"
+            )
+        return group, tuple(datasets), row_counts.pop()
+
+    @staticmethod
+    def _python_value(value: Any) -> Any:
+        if isinstance(value, bytes):
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                return value
+        if hasattr(value, "tolist"):
+            return HDF5DatasetAdapter._python_value(value.tolist())
+        if hasattr(value, "item"):
+            try:
+                return HDF5DatasetAdapter._python_value(value.item())
+            except (ValueError, TypeError):
+                pass
+        if isinstance(value, list):
+            return [HDF5DatasetAdapter._python_value(item) for item in value]
+        if isinstance(value, tuple):
+            return [HDF5DatasetAdapter._python_value(item) for item in value]
+        return value
+
+    def inspect(
+        self, path: Path, *, options: Mapping[str, Any] | None = None
+    ) -> DatasetFileInfo:
+        h5py = self._module()
+        try:
+            with h5py.File(path, "r") as handle:
+                _, columns, row_count = self._describe_group(handle, options)
+        except OSError as exc:
+            raise DatasetFormatError(f"Could not inspect HDF5 source: {exc}") from exc
+        return DatasetFileInfo(self.format_name, columns, row_count)
+
+    def iter_records(
+        self,
+        path: Path,
+        *,
+        columns: Sequence[str] | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        h5py = self._module()
+        opts = dict(options or {})
+        batch_size = int(opts.get("batch_size", 8192))
+        if batch_size < 1 or batch_size > 1_000_000:
+            raise ValueError("HDF5 batch_size must be between 1 and 1,000,000")
+        try:
+            with h5py.File(path, "r") as handle:
+                group, available, row_count = self._describe_group(handle, opts)
+                selected = tuple(columns) if columns is not None else available
+                missing = [column for column in selected if column not in available]
+                if missing:
+                    raise DatasetFormatError(
+                        f"HDF5 group is missing requested columns: {missing}"
+                    )
+                if not selected:
+                    raise DatasetFormatError("HDF5 source has no selected columns.")
+                for start in range(0, row_count, batch_size):
+                    stop = min(start + batch_size, row_count)
+                    batch_columns = {
+                        name: group[name][start:stop]
+                        for name in selected
+                    }
+                    for row_index in range(stop - start):
+                        yield {
+                            name: self._python_value(values[row_index])
+                            for name, values in batch_columns.items()
+                        }
+        except OSError as exc:
+            raise DatasetFormatError(f"Could not stream HDF5 source: {exc}") from exc
 
 
 class PyArrowDatasetAdapter:
@@ -377,3 +612,5 @@ for _format_name, _extensions in (
     ("arrow", (".arrow", ".ipc")),
 ):
     register_dataset_format_adapter(PyArrowDatasetAdapter(_format_name, _extensions))
+register_dataset_format_adapter(SQLiteDatasetAdapter())
+register_dataset_format_adapter(HDF5DatasetAdapter())

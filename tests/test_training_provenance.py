@@ -258,6 +258,71 @@ class _Estimator:
         return self
 
 
+def test_sklearn_adapter_flags_sample_id_count_mismatch(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(tmp_path, framework="scikit-learn") as run:
+        dataset_id = run.register_dataset("training.csv")
+        run.record_split(dataset_id, "train", ["a", "b"])
+        fit_sklearn(
+            run,
+            _Estimator(),
+            [[1.0], [2.0]],
+            [0, 1],
+            dataset_id=dataset_id,
+            train_row_ids=["a"],
+        )
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    fit = payload["fit_operations"][0]
+    assert fit["expected_sample_count"] == 2
+    assert fit["fit_row_count"] == 1
+    assert fit["sample_count_status"] == "FAIL"
+    assert fit["membership_status"] == "FAIL"
+
+
+def test_sklearn_adapter_passes_when_input_and_sample_ids_match(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(tmp_path, framework="scikit-learn") as run:
+        dataset_id = run.register_dataset("training.csv")
+        run.record_split(dataset_id, "train", ["a", "b"])
+        fit_sklearn(
+            run,
+            _Estimator(),
+            [[1.0], [2.0]],
+            [0, 1],
+            dataset_id=dataset_id,
+            train_row_ids=["a", "b"],
+        )
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    fit = payload["fit_operations"][0]
+    assert fit["expected_sample_count"] == 2
+    assert fit["sample_count_status"] == "PASS"
+    assert fit["membership_status"] == "PASS"
+
+
+def test_preprocessor_fit_blocks_sample_id_count_mismatch(tmp_path):
+    _dataset(tmp_path)
+
+    class Transformer:
+        fitted = False
+
+        def fit(self, X):
+            self.fitted = True
+            return self
+
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("training.csv")
+        run.record_split(dataset_id, "train", ["a", "b"])
+        transformer = Transformer()
+        with pytest.raises(TrainingProvenanceError, match="Preprocessor fit blocked"):
+            run.fit_preprocessor(
+                transformer,
+                [[1.0], [2.0]],
+                dataset_id=dataset_id,
+                fit_row_ids=["a"],
+            )
+        assert transformer.fitted is False
+
+
 def test_sklearn_adapter_records_actual_fit_row_membership(tmp_path):
     _dataset(tmp_path)
     with TrainingRun(tmp_path, framework="scikit-learn") as run:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradeguard-toolkit"
-version = "0.8.0"
+version = "0.9.0"
 description = "Universal ML provenance, integrity and reproducibility auditing across data formats and frameworks."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,6 +33,7 @@ pytorch = ["torch>=2.0"]
 tensorflow = ["tensorflow>=2.13"]
 xgboost = ["xgboost>=2.0"]
 arrow = ["pyarrow>=14.0"]
+hdf5 = ["h5py>=3.9"]
 lightgbm = ["lightgbm>=4.0"]
 catboost = ["catboost>=1.2"]
 lightning = ["lightning>=2.0"]

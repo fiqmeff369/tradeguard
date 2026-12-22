@@ -262,6 +262,100 @@ def _runtime_info() -> dict[str, Any]:
     }
 
 
+def _infer_sample_count(value: Any, *, framework: str | None = None) -> int | None:
+    """Infer the leading sample count only when the input shape is unambiguous."""
+    if value is None:
+        return None
+
+    for method_name in ("num_row", "num_data"):
+        method = getattr(value, method_name, None)
+        if callable(method):
+            try:
+                count = int(method())
+                return count if count >= 0 else None
+            except (TypeError, ValueError, AttributeError, OverflowError):
+                pass
+
+    for attribute in ("num_rows", "n_rows"):
+        count_value = getattr(value, attribute, None)
+        if count_value is not None:
+            try:
+                count = int(count_value)
+                return count if count >= 0 else None
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+    # Lightning datamodules and collections of dataloaders do not expose one
+    # unambiguous sample count at the Trainer.fit boundary.
+    if framework == "pytorch":
+        if callable(getattr(value, "train_dataloader", None)):
+            return None
+        if (
+            isinstance(value, (list, tuple))
+            and value
+            and all(getattr(item, "dataset", None) is not None for item in value)
+        ):
+            return None
+
+    # A PyTorch DataLoader's len() is a batch count, not a sample count.
+    # Only infer from the underlying dataset for standard full-coverage samplers.
+    dataset = getattr(value, "dataset", None)
+    sampler = getattr(value, "sampler", None)
+    if framework == "pytorch" and dataset is not None and sampler is not None:
+        sampler_name = type(sampler).__name__
+        replacement = bool(getattr(sampler, "replacement", False))
+        if (
+            sampler_name in {"SequentialSampler", "RandomSampler"}
+            and not replacement
+            and not bool(getattr(value, "drop_last", False))
+        ):
+            try:
+                return int(len(dataset))
+            except (TypeError, ValueError, AttributeError, OverflowError):
+                return None
+        return None
+
+    # TensorFlow Dataset cardinality describes elements or batches depending on
+    # pipeline placement; never treat it as a sample count without explicit IDs.
+    if type(value).__module__.startswith("tensorflow") or type(value).__module__.startswith("keras"):
+        return None
+
+    if isinstance(value, Mapping):
+        counts = [_infer_sample_count(item, framework=framework) for item in value.values()]
+        known = [item for item in counts if item is not None]
+        return known[0] if known and len(known) == len(counts) and len(set(known)) == 1 else None
+
+    shape = getattr(value, "shape", None)
+    if shape is not None:
+        try:
+            if len(shape) > 0 and shape[0] is not None:
+                count = int(shape[0])
+                return count if count >= 0 else None
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return 0
+        # Lists/tuples of parallel tensor/array inputs must agree on their first axis.
+        if all(getattr(item, "shape", None) is not None for item in value):
+            nested_counts = [
+                _infer_sample_count(item, framework=framework)
+                for item in value
+            ]
+            if all(item is not None for item in nested_counts) and len(set(nested_counts)) == 1:
+                return nested_counts[0]
+            return None
+        # Plain Python lists/tuples are treated as one sample per element.
+        return len(value)
+
+    try:
+        count = int(len(value))
+        return count if count >= 0 else None
+    except (TypeError, ValueError, AttributeError, OverflowError):
+        return None
+
+
 def _object_type(value: Any) -> str:
     cls = type(value)
     return f"{cls.__module__}.{cls.__qualname__}"
@@ -625,6 +719,8 @@ class TrainingRun:
             split_name=split_name,
             library=library,
             parameters=parameters,
+            expected_sample_count=_infer_sample_count(X),
+            sample_count_verification_attempted=True,
         )
         if evidence["membership_status"] == "FAIL" and enforce_train_membership:
             self.record_event(
@@ -968,6 +1064,8 @@ class TrainingRun:
         framework: str | None = None,
         library: str | None = None,
         parameters: Mapping[str, Any] | None = None,
+        expected_sample_count: int | None = None,
+        sample_count_verification_attempted: bool = False,
     ) -> dict[str, Any]:
         """Record exact rows passed to fit/transformer.fit and compare to a split."""
         self._ensure_open()
@@ -983,10 +1081,17 @@ class TrainingRun:
             "fit_row_count": None,
             "fit_unique_row_id_count": None,
             "fit_row_id_digest": None,
+            "expected_sample_count": expected_sample_count,
+            "sample_count_status": None,
             "membership_status": "NOT_VERIFIABLE",
             "membership_detail": "Exact fit row IDs were not supplied.",
             "recorded_at_utc": _utc_now(),
         }
+        if expected_sample_count is not None:
+            if isinstance(expected_sample_count, bool) or int(expected_sample_count) < 0:
+                raise ValueError("expected_sample_count must be a non-negative integer")
+            expected_sample_count = int(expected_sample_count)
+            record["expected_sample_count"] = expected_sample_count
         if row_ids is not None:
             self._connection.execute(
                 "CREATE TEMP TABLE IF NOT EXISTS fit_ids (row_id TEXT PRIMARY KEY, occurrences INTEGER NOT NULL)"
@@ -1015,7 +1120,18 @@ class TrainingRun:
                 "fit_unique_row_id_count": unique_count,
                 "fit_row_id_digest": digest.hexdigest(),
             })
-            if total == 0:
+            if expected_sample_count is not None and total != expected_sample_count:
+                record["sample_count_status"] = "FAIL"
+                record["membership_status"] = "FAIL"
+                record["membership_detail"] = (
+                    f"Recorded {total} sample IDs but the supplied fit input exposes "
+                    f"{expected_sample_count} samples."
+                )
+            elif expected_sample_count is not None:
+                record["sample_count_status"] = "PASS"
+            if record["membership_status"] == "FAIL":
+                pass
+            elif total == 0:
                 record["membership_status"] = "FAIL"
                 record["membership_detail"] = "The fit operation received an empty row-ID collection."
             elif expected_split and any(
@@ -1044,6 +1160,17 @@ class TrainingRun:
                 record["membership_detail"] = (
                     f"No exact {expected_split!r} split identities were registered for this dataset."
                 )
+        elif expected_sample_count is not None or sample_count_verification_attempted:
+            record["sample_count_status"] = "NOT_VERIFIABLE"
+            record["membership_detail"] = (
+                "The input sample count or exact fit sample IDs could not be independently verified."
+            )
+        if (
+            row_ids is not None
+            and expected_sample_count is None
+            and sample_count_verification_attempted
+        ):
+            record["sample_count_status"] = "NOT_VERIFIABLE"
         target = self.preprocessing if stage == "preprocessing" else self.fit_operations
         target.append(record)
         self.record_event("fit_operation_recorded", **record)
@@ -1058,6 +1185,8 @@ class TrainingRun:
         split_name: str = "train",
         library: str | None = None,
         parameters: Mapping[str, Any] | None = None,
+        expected_sample_count: int | None = None,
+        sample_count_verification_attempted: bool = False,
     ) -> dict[str, Any]:
         return self.record_fit_operation(
             transformer_name,
@@ -1067,6 +1196,8 @@ class TrainingRun:
             stage="preprocessing",
             library=library,
             parameters=parameters,
+            expected_sample_count=expected_sample_count,
+            sample_count_verification_attempted=sample_count_verification_attempted,
         )
 
     def record_transform(
@@ -1556,14 +1687,46 @@ def audit_training_manifest(
         )
         if dataset_id not in datasets_by_id:
             errors.append(f"Fit operation {index} references an unknown dataset.")
+        sample_count_status = record.get("sample_count_status")
+        if sample_count_status == "FAIL":
+            checks[f"fit_{index}_sample_count"] = "FAIL"
+            errors.append(
+                f"Fit operation {record.get('operation_name', index)!r} sample-ID count "
+                "does not match the observable input sample count."
+            )
+        elif sample_count_status == "PASS":
+            expected_count = record.get("expected_sample_count")
+            observed_count = record.get("fit_row_count")
+            count_matches = (
+                isinstance(expected_count, int)
+                and isinstance(observed_count, int)
+                and expected_count == observed_count
+            )
+            checks[f"fit_{index}_sample_count"] = "PASS" if count_matches else "FAIL"
+            if not count_matches:
+                errors.append(
+                    f"Fit operation {record.get('operation_name', index)!r} has "
+                    "inconsistent expected and recorded sample counts."
+                )
+        elif sample_count_status == "NOT_VERIFIABLE":
+            checks[f"fit_{index}_sample_count"] = "WARNING"
+            warnings.append(
+                f"Fit operation {record.get('operation_name', index)!r} sample count "
+                "could not be independently inferred from its input object."
+            )
+        elif sample_count_status is not None:
+            checks[f"fit_{index}_sample_count"] = "FAIL"
+            errors.append(f"Fit operation {index} has an unknown sample-count status.")
+
         membership = record.get("membership_status")
         if membership == "PASS":
             checks[f"fit_{index}_membership"] = "PASS"
         elif membership == "FAIL":
             checks[f"fit_{index}_membership"] = "FAIL"
+            detail = str(record.get("membership_detail") or "The fit membership check failed.")
             errors.append(
-                f"Fit operation {record.get('operation_name', index)!r} includes sample IDs "
-                "outside its declared training split."
+                f"Fit operation {record.get('operation_name', index)!r} failed its "
+                f"sample membership check: {detail}"
             )
         elif membership == "NOT_VERIFIABLE":
             checks[f"fit_{index}_membership"] = "WARNING"
