@@ -11,7 +11,7 @@ from tradeguard.dataset_formats import (
     iter_dataset_records,
     register_dataset_format_adapter,
 )
-from tradeguard.training import TrainingRun, audit_training_manifest
+from tradeguard.training import TrainingProvenanceError, TrainingRun, audit_training_manifest
 
 
 def _project(root: Path) -> None:
@@ -172,7 +172,7 @@ def test_register_dataset_validates_declared_parsed_metadata(tmp_path):
     source = tmp_path / "rows.jsonl"
     _jsonl(source)
     with TrainingRun(tmp_path) as run:
-        with pytest.raises(Exception, match="differs from inspected"):
+        with pytest.raises(TrainingProvenanceError, match="differs from inspected"):
             run.register_dataset("rows.jsonl", row_count=999)
 
 
