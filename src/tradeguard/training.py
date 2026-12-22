@@ -52,11 +52,21 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
     if isinstance(value, Path):
         return value.as_posix()
     if isinstance(value, Mapping):
-        return {
-            str(key)[:200]: _json_safe(item, depth=depth + 1)
-            for key, item in list(value.items())[:500]
-        }
-    if isinstance(value, (list, tuple, set)):
+        result: dict[str, Any] = {}
+        for key, item in list(value.items())[:500]:
+            key_text = str(key)[:200]
+            normalized_key = key_text.lower().replace("-", "_")
+            if any(secret in normalized_key for secret in (
+                "password", "passwd", "secret", "token", "api_key",
+                "apikey", "authorization", "credential", "private_key",
+            )):
+                result[key_text] = "[REDACTED]"
+            else:
+                result[key_text] = _json_safe(item, depth=depth + 1)
+        return result
+    if isinstance(value, set):
+        return [_json_safe(item, depth=depth + 1) for item in sorted(value, key=repr)[:500]]
+    if isinstance(value, (list, tuple)):
         return [_json_safe(item, depth=depth + 1) for item in list(value)[:500]]
     scalar = getattr(value, "item", None)
     if callable(scalar):
@@ -502,15 +512,12 @@ class TrainingRun:
         total, _ = _consume_row_ids(row_ids, add_batch)
         if total == 0:
             raise ValueError(f"Cannot record an empty split: {name}")
-        overlaps = [
-            row[0] for row in self._connection.execute(
-                "SELECT incoming.row_id FROM incoming_ids incoming "
-                "JOIN row_identity known ON known.dataset_id = ? "
-                "AND known.row_id = incoming.row_id AND known.split_name <> ? "
-                "LIMIT 20",
-                (dataset_id, name),
-            )
-        ]
+        overlap_count = int(self._connection.execute(
+            "SELECT COUNT(*) FROM incoming_ids incoming "
+            "JOIN row_identity known ON known.dataset_id = ? "
+            "AND known.row_id = incoming.row_id AND known.split_name <> ?",
+            (dataset_id, name),
+        ).fetchone()[0])
         self._connection.execute(
             "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
             "SELECT ?, ?, row_id, occurrences FROM incoming_ids",
@@ -530,8 +537,8 @@ class TrainingRun:
             "duplicate_row_id_count": int(total - unique_count),
             "row_id_digest": digest,
             "row_id_digest_algorithm": ROW_ID_DIGEST_ALGORITHM,
-            "overlap_with_other_splits": overlaps,
-            "status": "WARNING" if overlaps else "RECORDED",
+            "overlap_count_with_other_splits": overlap_count,
+            "status": "WARNING" if overlap_count else "RECORDED",
         }
         self.splits.append(result)
         self.record_event("split_recorded", **result)
@@ -650,8 +657,8 @@ class TrainingRun:
                 else:
                     record["membership_status"] = "FAIL"
                     record["membership_detail"] = (
-                        f"Fit row ID {missing[0]!r} is absent from or over-repeated relative to "
-                        f"the registered {expected_split!r} split."
+                        f"One or more fit row IDs are absent from or over-repeated relative "
+                        f"to the registered {expected_split!r} split."
                     )
             else:
                 record["membership_detail"] = (
