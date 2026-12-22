@@ -119,7 +119,7 @@ def _imports(tree: ast.Module, module: str) -> dict[str, str]:
         elif isinstance(statement, ast.Import):
             for alias in statement.names:
                 local = alias.asname or alias.name.split(".")[0]
-                result[local] = alias.name
+                result[local] = alias.name if alias.asname else local
     return result
 
 
