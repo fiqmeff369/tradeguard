@@ -344,13 +344,13 @@ class _PipelineVisitor(ast.NodeVisitor):
             else:
                 should_warn = False
             if should_warn:
-                    self._finding(
-                        "non_temporal_splitter",
-                        "This splitter can shuffle rows or does not itself guarantee chronological train/validation/test boundaries.",
-                        node,
-                        dotted,
-                        splitter=dotted,
-                    )
+                self._finding(
+                    "non_temporal_splitter",
+                    "This splitter can shuffle rows or does not itself guarantee chronological train/validation/test boundaries.",
+                    node,
+                    dotted,
+                    splitter=dotted,
+                )
 
         if isinstance(node.func, ast.Attribute):
             method = node.func.attr.lower()
