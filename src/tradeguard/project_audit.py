@@ -25,6 +25,11 @@ from tradeguard.pipeline_analyzer import analyze_pipeline_project
 from tradeguard.row_level_audit import audit_row_level_temporal_splits
 from tradeguard.dataset_manifest import audit_dataset_manifest
 from tradeguard.training import audit_training_manifest
+from tradeguard.dataset_formats import (
+    get_dataset_format_adapter,
+    inspect_dataset_file,
+    registered_dataset_extensions,
+)
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.streaming import (
     DEFAULT_CHUNK_SIZE,
@@ -37,9 +42,13 @@ IGNORED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", "node_modules", "build", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
 }
-SUPPORTED_SUFFIXES = {".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json", ".yaml", ".yml", ".py", ".ipynb"}
+SUPPORTED_SUFFIXES = {
+    ".csv", ".onnx", ".pt", ".pth", ".ckpt", ".npz", ".json",
+    ".jsonl", ".ndjson", ".parquet", ".pq", ".feather", ".arrow", ".ipc",
+    ".yaml", ".yml", ".py", ".ipynb",
+}
 MAX_DISCOVERED_FILES = 20_000
-AUDIT_VERSION = "0.6.0"
+AUDIT_VERSION = "0.8.0"
 TIME_ALIASES = ("time", "timestamp", "datetime", "date", "bar_time", "candle_time")
 OPEN_ALIASES = ("open", "o")
 HIGH_ALIASES = ("high", "h")
@@ -145,6 +154,7 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
     def on_walk_error(error: OSError) -> None:
         walk_errors.append({"path": str(getattr(error, "filename", "") or root), "error": str(error)})
 
+    supported_suffixes = SUPPORTED_SUFFIXES | set(registered_dataset_extensions())
     for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False, onerror=on_walk_error):
         base = Path(current)
         dirnames[:] = sorted(
@@ -153,7 +163,7 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
         )
         for filename in sorted(filenames):
             path = base / filename
-            if path.is_symlink() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+            if path.is_symlink() or path.suffix.lower() not in supported_suffixes:
                 continue
             try:
                 stat = path.stat()
@@ -195,12 +205,25 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
                 ".pth": "PyTorch checkpoint",
                 ".ckpt": "Training checkpoint",
                 ".npz": "NumPy tensor archive",
+                ".jsonl": "JSON Lines dataset",
+                ".ndjson": "JSON Lines dataset",
+                ".parquet": "Parquet dataset",
+                ".pq": "Parquet dataset",
+                ".feather": "Feather dataset",
+                ".arrow": "Arrow IPC dataset",
+                ".ipc": "Arrow IPC dataset",
                 ".json": "JSON configuration",
                 ".yaml": "YAML configuration",
                 ".yml": "YAML configuration",
                 ".py": "Python source file",
                 ".ipynb": "Jupyter notebook",
             }
+            for extension in registered_dataset_extensions():
+                try:
+                    adapter = get_dataset_format_adapter(path=Path(f"dataset{extension}"))
+                    type_map.setdefault(extension, f"{adapter.format_name} dataset")
+                except Exception:
+                    continue
             item = {
                 "path": str(path),
                 "relative_path": relative,
@@ -542,6 +565,45 @@ def run_quick_audit(
                 summary="A NumPy tensor archive was found. Its role and preprocessing must be matched to a model before inference testing.",
                 details={"size_bytes": item.get("size_bytes")}, source_path=path,
             )
+
+        elif path.suffix.lower() in (set(registered_dataset_extensions()) - {".csv"}):
+            try:
+                source_info = inspect_dataset_file(path)
+                add_result(
+                    file=relative,
+                    check="Dataset source-format inspection",
+                    status="PASS",
+                    summary=(
+                        f"{source_info.format} metadata inspected successfully: "
+                        f"{source_info.row_count:,} rows and {len(source_info.columns)} columns. "
+                        "This is a structural source check, not model-training or label validation."
+                    ),
+                    details={
+                        "format": source_info.format,
+                        "row_count": source_info.row_count,
+                        "columns": list(source_info.columns),
+                        "adapter": "TradeGuard dataset format registry",
+                    },
+                    source_path=path,
+                )
+            except ImportError as exc:
+                add_result(
+                    file=relative,
+                    check="Dataset source-format inspection",
+                    status="NOT RUN",
+                    summary="The optional dependency for this dataset format is not installed.",
+                    details={"error_type": type(exc).__name__, "error": str(exc)},
+                    source_path=path,
+                )
+            except Exception as exc:
+                add_result(
+                    file=relative,
+                    check="Dataset source-format inspection",
+                    status="FAIL",
+                    summary="The dataset source adapter could not inspect this file.",
+                    details={"error_type": type(exc).__name__, "error": str(exc)},
+                    source_path=path,
+                )
 
         elif path.suffix.lower() in {".yaml", ".yml"}:
             add_result(

@@ -5,10 +5,10 @@ monkey-patch frameworks or claim to discover arbitrary files loaded by a process
 """
 from __future__ import annotations
 
-import csv
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import sqlite3
@@ -17,7 +17,15 @@ import tempfile
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
+
+from tradeguard.dataset_formats import (
+    DatasetFormatError,
+    available_dataset_formats,
+    inspect_dataset_file,
+    iter_dataset_records,
+    normalize_dataset_format,
+)
 
 TRAINING_MANIFEST_SCHEMA = "tradeguard.training-run-manifest"
 TRAINING_MANIFEST_VERSION = 1
@@ -30,6 +38,10 @@ _KNOWN_FRAMEWORK_DISTRIBUTIONS = {
     "tensorflow": "tensorflow",
     "scikit-learn": "scikit-learn",
     "xgboost": "xgboost",
+    "lightgbm": "lightgbm",
+    "catboost": "catboost",
+    "lightning": "lightning",
+    "transformers": "transformers",
 }
 
 
@@ -45,7 +57,9 @@ def _json_safe(value: Any, *, depth: int = 0) -> Any:
     """Convert user metadata to bounded JSON-compatible values."""
     if depth > 8:
         return repr(value)[:500]
-    if value is None or isinstance(value, (str, int, float, bool)):
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
+    if value is None or isinstance(value, (str, int, bool, float)):
         return value
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -113,25 +127,16 @@ def _file_snapshot(path: Path) -> dict[str, Any]:
     }
 
 
-def _csv_metadata(path: Path) -> tuple[list[str], int]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.reader(handle)
-        try:
-            columns = next(reader)
-        except StopIteration:
-            raise ValueError(f"CSV dataset is empty: {path.name}") from None
-        row_count = sum(1 for _ in reader)
-    return [str(column) for column in columns], row_count
-
-
-def _csv_split_identity_digests(
+def _source_split_identity_digests(
     path: Path,
     *,
+    format_name: str,
+    format_options: Mapping[str, Any] | None,
     split_column: str,
     row_id_column: str,
     split_values: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Recompute split row identities from the registered CSV using disk-backed counts."""
+    """Recompute split identities from CSV, JSONL, Parquet, Feather or Arrow."""
     if not isinstance(split_values, Mapping) or not split_values:
         raise ValueError("A non-empty split_values mapping is required")
     if not isinstance(split_column, str) or not split_column.strip():
@@ -146,7 +151,8 @@ def _csv_split_identity_digests(
     missing_ids = 0
     unknown_labels: dict[str, int] = {}
     total_rows = 0
-    with tempfile.TemporaryDirectory(prefix="tradeguard-csv-identity-") as temp_dir:
+
+    with tempfile.TemporaryDirectory(prefix="tradeguard-source-identity-") as temp_dir:
         connection = sqlite3.connect(Path(temp_dir) / "identities.sqlite3")
         try:
             connection.execute(
@@ -155,42 +161,42 @@ def _csv_split_identity_digests(
                 "PRIMARY KEY(dataset_id, split_name, row_id))"
             )
             batch: list[tuple[str, str, str]] = []
-            with path.open("r", encoding="utf-8-sig", newline="") as handle:
-                reader = csv.DictReader(handle)
-                fieldnames = reader.fieldnames or []
-                missing_columns = [
-                    column for column in (split_column, row_id_column)
-                    if column not in fieldnames
-                ]
-                if missing_columns:
-                    raise ValueError(
-                        f"CSV source is missing identity columns: {missing_columns}"
+            for row in iter_dataset_records(
+                path,
+                format_name=format_name,
+                columns=[split_column, row_id_column],
+                options=format_options,
+            ):
+                total_rows += 1
+                raw_label = row.get(split_column)
+                split_name = lookup.get(str(raw_label)) if raw_label is not None else None
+                if split_name is None:
+                    label = str(raw_label) if raw_label is not None else "<missing>"
+                    unknown_labels[label] = unknown_labels.get(label, 0) + 1
+                    continue
+                row_id = row.get(row_id_column)
+                if (
+                    row_id is None
+                    or (isinstance(row_id, float) and math.isnan(row_id))
+                    or not str(row_id).strip()
+                ):
+                    missing_ids += 1
+                    continue
+                counts[split_name] += 1
+                batch.append(("source", split_name, str(row_id)))
+                if len(batch) >= 5000:
+                    connection.executemany(
+                        "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
+                        "VALUES (?, ?, ?, 1) ON CONFLICT(dataset_id, split_name, row_id) "
+                        "DO UPDATE SET occurrences = occurrences + 1",
+                        batch,
                     )
-                for row in reader:
-                    total_rows += 1
-                    raw_label = row.get(split_column)
-                    split_name = lookup.get(str(raw_label)) if raw_label is not None else None
-                    if split_name is None:
-                        label = str(raw_label) if raw_label is not None else "<missing>"
-                        unknown_labels[label] = unknown_labels.get(label, 0) + 1
-                        continue
-                    row_id = row.get(row_id_column)
-                    if row_id is None or not row_id.strip():
-                        missing_ids += 1
-                        continue
-                    counts[split_name] += 1
-                    batch.append(("source", split_name, row_id))
-                    if len(batch) >= 5000:
-                        connection.executemany(
-                            "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
-                            "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
-                            batch,
-                        )
-                        batch.clear()
+                    batch.clear()
             if batch:
                 connection.executemany(
-                    "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) VALUES (?, ?, ?, 1) "
-                    "ON CONFLICT(dataset_id, split_name, row_id) DO UPDATE SET occurrences = occurrences + 1",
+                    "INSERT INTO row_identity(dataset_id, split_name, row_id, occurrences) "
+                    "VALUES (?, ?, ?, 1) ON CONFLICT(dataset_id, split_name, row_id) "
+                    "DO UPDATE SET occurrences = occurrences + 1",
                     batch,
                 )
             connection.commit()
@@ -449,34 +455,63 @@ class TrainingRun:
         format: str | None = None,
         row_count: int | None = None,
         columns: Sequence[str] | None = None,
+        format_options: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> str:
-        """Hash a dataset file at the point the training pipeline registers it."""
+        """Hash and inspect a source file through its registered format adapter."""
         self._ensure_open()
         source = _safe_project_path(self.project_root, path, must_exist=True)
         relative = source.relative_to(self.project_root).as_posix()
         identity = str(dataset_id or relative)
         if not identity.strip() or identity in self.datasets:
             raise ValueError(f"dataset_id must be unique and non-empty: {identity!r}")
-        detected_format = str(format or source.suffix.lstrip(".") or "unknown").lower()
+
+        detected_format = normalize_dataset_format(format, source)
         snapshot = _file_snapshot(source)
         detected_columns = list(columns) if columns is not None else None
-        detected_rows = row_count
-        if detected_format == "csv" and (detected_columns is None or detected_rows is None):
-            csv_columns, csv_rows = _csv_metadata(source)
-            detected_columns = detected_columns or csv_columns
-            detected_rows = csv_rows if detected_rows is None else detected_rows
-        if detected_rows is not None and int(detected_rows) < 0:
+        detected_rows = int(row_count) if row_count is not None else None
+        adapter_status = "NOT_AVAILABLE"
+        if detected_format in available_dataset_formats():
+            # Errors from a supported adapter mean the file is invalid or its
+            # optional dependency is missing; do not silently downgrade either.
+            file_info = inspect_dataset_file(
+                source,
+                format_name=detected_format,
+                options=format_options,
+            )
+            adapter_status = "INSPECTED"
+        else:
+            # Preserve custom formats as explicitly unverified sources. They can
+            # still be registered, but source-level identity re-audit will warn.
+            file_info = None
+        if file_info is not None:
+            adapter_status = "INSPECTED"
+            if detected_rows is not None and detected_rows != file_info.row_count:
+                raise TrainingProvenanceError(
+                    f"Declared row_count {detected_rows} differs from inspected "
+                    f"{file_info.format} row_count {file_info.row_count}."
+                )
+            if detected_columns is not None and tuple(map(str, detected_columns)) != file_info.columns:
+                raise TrainingProvenanceError(
+                    f"Declared columns differ from the inspected {file_info.format} schema."
+                )
+            detected_rows = file_info.row_count
+            detected_columns = list(file_info.columns)
+
+        if detected_rows is not None and detected_rows < 0:
             raise ValueError("row_count cannot be negative")
+        normalized_options = _json_safe(format_options or {})
         self.datasets[identity] = {
             "dataset_id": identity,
             "path": relative,
             "role": str(role),
             "format": detected_format,
+            "format_options": normalized_options,
+            "format_adapter_status": adapter_status,
             "sha256": snapshot["sha256"],
             "size_bytes": snapshot["size_bytes"],
             "snapshot_stable": snapshot["snapshot_stable"],
-            "row_count": int(detected_rows) if detected_rows is not None else None,
+            "row_count": detected_rows,
             "columns": [str(item) for item in detected_columns] if detected_columns is not None else None,
             "metadata": _json_safe(metadata or {}),
             "registered_at_utc": _utc_now(),
@@ -485,8 +520,11 @@ class TrainingRun:
             "dataset_registered",
             dataset_id=identity,
             path=relative,
+            format=detected_format,
+            format_adapter_status=adapter_status,
             sha256=snapshot["sha256"],
             size_bytes=snapshot["size_bytes"],
+            row_count=detected_rows,
         )
         return identity
 
@@ -498,6 +536,8 @@ class TrainingRun:
         dataset_id: str | None = None,
         role: str = "training",
         loader_kwargs: Mapping[str, Any] | None = None,
+        format: str | None = None,
+        format_options: Mapping[str, Any] | None = None,
         metadata: Mapping[str, Any] | None = None,
     ) -> tuple[str, Any]:
         """Hash and register a file immediately before passing it to its loader.
@@ -510,7 +550,12 @@ class TrainingRun:
         if not callable(loader):
             raise TypeError("loader must be callable")
         identity = self.register_dataset(
-            path, dataset_id=dataset_id, role=role, metadata=metadata
+            path,
+            dataset_id=dataset_id,
+            role=role,
+            format=format,
+            format_options=format_options,
+            metadata=metadata,
         )
         source = _safe_project_path(self.project_root, path, must_exist=True)
         before_hash = self.datasets[identity]["sha256"]
@@ -735,8 +780,12 @@ class TrainingRun:
                 if not isinstance(split_values, Mapping) or not split_values:
                     raise ValueError("split_values must be a non-empty mapping")
                 normalized = {str(name): value for name, value in split_values.items()}
-            if len({str(value) for value in normalized.values()}) != len(normalized):
-                raise ValueError("split_values must use a unique source label per split")
+            if (
+                not normalized
+                or any(not name.strip() for name in normalized)
+                or len({str(value) for value in normalized.values()}) != len(normalized)
+            ):
+                raise ValueError("split_values must contain non-empty unique names and source labels")
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError(
                 "Loaded frame must expose both the split and row-identity columns"
@@ -758,8 +807,11 @@ class TrainingRun:
             "row_id_column": row_id_column,
             "split_column": split_column,
             "split_values": {name: str(value) for name, value in normalized.items()},
+            "format": dataset.get("format"),
+            "format_options": dataset.get("format_options", {}),
             "source_verification": (
-                "csv" if dataset.get("format") == "csv" else "not_available_for_format"
+                "adapter" if dataset.get("format_adapter_status") == "INSPECTED"
+                else "not_available_for_format"
             ),
         }
         self.record_event(
@@ -768,6 +820,140 @@ class TrainingRun:
             row_id_column=row_id_column,
             split_column=split_column,
             split_names=list(normalized),
+        )
+        return results
+
+    def record_partitions_from_source(
+        self,
+        dataset_id: str,
+        *,
+        split_column: str,
+        row_id_column: str,
+        split_values: Mapping[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        """Stream split identities directly from a registered source file.
+
+        This is useful for large CSV/JSONL/Parquet/Feather/Arrow datasets: the
+        source is scanned once and sample-ID multiplicities are staged in a
+        temporary SQLite index instead of materializing the full dataset.
+        """
+        self._ensure_open()
+        dataset = self._require_dataset(dataset_id)
+        if dataset.get("format_adapter_status") != "INSPECTED":
+            raise DatasetFormatError(
+                f"No source adapter is available for dataset format {dataset.get('format')!r}"
+            )
+        if not isinstance(split_values, Mapping) or not split_values:
+            raise ValueError("split_values must be a non-empty mapping")
+        if (
+            not isinstance(split_column, str) or not split_column.strip()
+            or not isinstance(row_id_column, str) or not row_id_column.strip()
+        ):
+            raise ValueError("split_column and row_id_column must be non-empty strings")
+        normalized = {str(name): str(value) for name, value in split_values.items()}
+        if any(not name.strip() for name in normalized) or len(set(normalized.values())) != len(normalized):
+            raise ValueError("Split names and source labels must be non-empty and unique")
+        lookup = {value: name for name, value in normalized.items()}
+        source = _safe_project_path(self.project_root, dataset["path"], must_exist=True)
+        options = dataset.get("format_options", {})
+        counts = {name: 0 for name in normalized}
+        missing_ids = 0
+        unknown_labels: dict[str, int] = {}
+        results: dict[str, dict[str, Any]] = {}
+
+        with tempfile.TemporaryDirectory(prefix="tradeguard-partitions-") as temp_dir:
+            staging = sqlite3.connect(Path(temp_dir) / "partitions.sqlite3")
+            try:
+                staging.execute(
+                    "CREATE TABLE partition_ids (split_name TEXT NOT NULL, row_id TEXT NOT NULL, "
+                    "occurrences INTEGER NOT NULL, PRIMARY KEY(split_name, row_id))"
+                )
+                batch: list[tuple[str, str]] = []
+                for row in iter_dataset_records(
+                    source,
+                    format_name=dataset["format"],
+                    columns=[split_column, row_id_column],
+                    options=options,
+                ):
+                    raw_label = row.get(split_column)
+                    split_name = lookup.get(str(raw_label)) if raw_label is not None else None
+                    if split_name is None:
+                        label = str(raw_label) if raw_label is not None else "<missing>"
+                        unknown_labels[label] = unknown_labels.get(label, 0) + 1
+                        continue
+                    raw_id = row.get(row_id_column)
+                    if (
+                        raw_id is None
+                        or (isinstance(raw_id, float) and math.isnan(raw_id))
+                        or not str(raw_id).strip()
+                    ):
+                        missing_ids += 1
+                        continue
+                    batch.append((split_name, str(raw_id)))
+                    counts[split_name] += 1
+                    if len(batch) >= 5000:
+                        staging.executemany(
+                            "INSERT INTO partition_ids(split_name, row_id, occurrences) "
+                            "VALUES (?, ?, 1) ON CONFLICT(split_name, row_id) "
+                            "DO UPDATE SET occurrences = occurrences + 1",
+                            batch,
+                        )
+                        batch.clear()
+                if batch:
+                    staging.executemany(
+                        "INSERT INTO partition_ids(split_name, row_id, occurrences) "
+                        "VALUES (?, ?, 1) ON CONFLICT(split_name, row_id) "
+                        "DO UPDATE SET occurrences = occurrences + 1",
+                        batch,
+                    )
+                staging.commit()
+
+                if missing_ids or unknown_labels:
+                    raise TrainingProvenanceError(
+                        "Cannot capture source partitions: "
+                        f"{missing_ids} rows have missing sample IDs; "
+                        f"unmapped split labels={unknown_labels}."
+                    )
+                empty_splits = [name for name, count in counts.items() if count == 0]
+                if empty_splits:
+                    raise TrainingProvenanceError(
+                        f"Source contains empty declared splits: {empty_splits}"
+                    )
+
+                for split_name in normalized:
+                    def ids_for_split(name: str = split_name) -> Iterator[str]:
+                        cursor = staging.execute(
+                            "SELECT row_id, occurrences FROM partition_ids "
+                            "WHERE split_name = ? ORDER BY row_id",
+                            (name,),
+                        )
+                        for row_id, occurrences in cursor:
+                            for _ in range(int(occurrences)):
+                                yield str(row_id)
+
+                    results[split_name] = self.record_split(
+                        dataset_id, split_name, ids_for_split()
+                    )
+            finally:
+                staging.close()
+
+        dataset["row_identity_contract"] = {
+            "row_id_column": row_id_column,
+            "split_column": split_column,
+            "split_values": normalized,
+            "format": dataset.get("format"),
+            "format_options": options,
+            "source_verification": (
+                "adapter" if dataset.get("format_adapter_status") == "INSPECTED"
+                else "not_available_for_format"
+            ),
+        }
+        self.record_event(
+            "dataset_partitions_captured_from_source",
+            dataset_id=dataset_id,
+            format=dataset.get("format"),
+            split_names=list(normalized),
+            split_row_counts=counts,
         )
         return results
 
@@ -1264,22 +1450,41 @@ def audit_training_manifest(
                 "its split digests cannot be recomputed from the source file."
             )
             continue
-        if dataset.get("format") != "csv":
+        source_format = str(contract.get("format") or dataset.get("format") or "unknown")
+        source_verification = contract.get("source_verification")
+        legacy_csv_contract = source_verification == "csv" and source_format == "csv"
+        if source_verification != "adapter" and not legacy_csv_contract:
             checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
             warnings.append(
-                f"Dataset {dataset_id!r} is not CSV; direct source split identity "
-                "recomputation is not available for this format."
+                f"Dataset {dataset_id!r} has no registered source-format adapter "
+                "for independent split identity verification."
+            )
+            continue
+        if source_format not in available_dataset_formats():
+            checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
+            warnings.append(
+                f"Dataset {dataset_id!r} uses custom format {source_format!r}, "
+                "but its adapter is not registered in this audit environment."
             )
             continue
         try:
             source_path = _safe_project_path(root, dataset.get("path"), must_exist=True)
-            source_identity = _csv_split_identity_digests(
+            source_identity = _source_split_identity_digests(
                 source_path,
+                format_name=source_format,
+                format_options=contract.get("format_options") or dataset.get("format_options"),
                 split_column=contract.get("split_column"),
                 row_id_column=contract.get("row_id_column"),
                 split_values=contract.get("split_values", {}),
             )
-        except (OSError, ValueError, TypeError, TrainingProvenanceError) as exc:
+        except ImportError as exc:
+            checks[f"dataset_{dataset_id}_source_split_identity"] = "WARNING"
+            warnings.append(
+                f"Dataset {dataset_id!r} requires an optional source-format dependency "
+                f"that is unavailable in this audit environment: {exc}"
+            )
+            continue
+        except (OSError, ValueError, TypeError, DatasetFormatError, TrainingProvenanceError) as exc:
             checks[f"dataset_{dataset_id}_source_split_identity"] = "FAIL"
             errors.append(
                 f"Dataset {dataset_id!r} source split identities could not be recomputed: {exc}"
@@ -1293,24 +1498,24 @@ def audit_training_manifest(
         ):
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV row count differs from the registered snapshot."
+                f"Dataset {dataset_id!r} source {source_format} row count differs from the registered snapshot."
             )
         if source_identity["cross_split_overlap_count"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains "
+                f"Dataset {dataset_id!r} source {source_format} contains "
                 f"{source_identity['cross_split_overlap_count']} sample IDs assigned to more than one split."
             )
         if source_identity["missing_row_ids"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains "
+                f"Dataset {dataset_id!r} source {source_format} contains "
                 f"{source_identity['missing_row_ids']} rows with missing sample IDs."
             )
         if source_identity["unmapped_split_labels"]:
             source_ok = False
             errors.append(
-                f"Dataset {dataset_id!r} source CSV contains split labels outside the "
+                f"Dataset {dataset_id!r} source {source_format} contains split labels outside the "
                 f"declared identity contract: {source_identity['unmapped_split_labels']}."
             )
         for split_name, digest in source_identity["row_id_digests"].items():
@@ -1325,13 +1530,13 @@ def audit_training_manifest(
                 source_ok = False
                 errors.append(
                     f"Dataset {dataset_id!r} split {split_name!r} row-ID digest differs "
-                    "from the registered source CSV."
+                    f"from the registered source {source_format}."
                 )
             if split_record.get("row_count") != source_identity["split_row_counts"][split_name]:
                 source_ok = False
                 errors.append(
                     f"Dataset {dataset_id!r} split {split_name!r} row count differs "
-                    "from the registered source CSV."
+                    f"from the registered source {source_format}."
                 )
         checks[f"dataset_{dataset_id}_source_split_identity"] = (
             "PASS" if source_ok else "FAIL"

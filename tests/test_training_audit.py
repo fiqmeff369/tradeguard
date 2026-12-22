@@ -69,6 +69,16 @@ def test_audit_training_manifest_verifies_dataset_model_and_run(tmp_path):
     assert report["checks"]["model_artifact_0_sha256"] == "PASS"
 
 
+def test_v08_auditor_keeps_legacy_v07_csv_identity_contract(tmp_path):
+    manifest_path = _create_complete_run(tmp_path)
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload["datasets"][0]["row_identity_contract"]["source_verification"] = "csv"
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    report = audit_training_manifest(tmp_path)
+    assert report["status"] == "PASS"
+    assert report["checks"]["dataset_data/rows.csv_source_split_identity"] == "PASS"
+
+
 def test_audit_training_manifest_detects_dataset_byte_change(tmp_path):
     _create_complete_run(tmp_path)
     (tmp_path / "data" / "rows.csv").write_text(
