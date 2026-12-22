@@ -223,17 +223,32 @@ def scan_project(folder: str | Path, *, max_files: int = MAX_DISCOVERED_FILES) -
     }
 
 
-def _file_evidence(path: Path, root: Path) -> dict[str, Any]:
-    """Attach source identity metadata without rereading large files for hashing."""
+def _file_evidence(
+    path: Path,
+    root: Path,
+    discovered: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Attach source identity metadata and detect changes since initial discovery."""
     try:
         stat = path.stat()
-        return {
+        current_size = int(stat.st_size)
+        current_mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+        evidence = {
             "relative_path": str(path.relative_to(root)),
-            "size_bytes": int(stat.st_size),
-            "modified_at_utc": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+            "size_bytes": current_size,
+            "modified_at_utc": current_mtime,
             "sha256": None,
             "sha256_status": "NOT COMPUTED — hashing is intentionally disabled in this release",
         }
+        if discovered is not None:
+            discovered_size = discovered.get("size_bytes")
+            discovered_mtime = discovered.get("modified_at_utc")
+            evidence["discovered_size_bytes"] = discovered_size
+            evidence["discovered_modified_at_utc"] = discovered_mtime
+            evidence["source_changed_since_discovery"] = (
+                discovered_size != current_size or discovered_mtime != current_mtime
+            )
+        return evidence
     except OSError as exc:
         return {
             "relative_path": str(path),
@@ -316,11 +331,18 @@ def run_quick_audit(
     quantile_sample_size: int = DEFAULT_SAMPLE_SIZE,
 ) -> dict[str, Any]:
     """Run evidence-backed project checks with bounded-memory CSV processing."""
+    if csv_chunksize <= 0:
+        raise ValueError("csv_chunksize must be a positive integer")
+    if quantile_sample_size <= 0:
+        raise ValueError("quantile_sample_size must be a positive integer")
+    if max_files <= 0:
+        raise ValueError("max_files must be a positive integer")
     started_at = datetime.now(timezone.utc)
     run_id = str(uuid.uuid4())
     scan = scan_project(folder, max_files=max_files)
     root = Path(scan["project_path"])
     results: list[dict[str, Any]] = []
+    inventory = {entry["path"]: entry for entry in scan["files"]}
     csv_count = 0
     onnx_count = 0
     checkpoint_count = 0
@@ -360,7 +382,9 @@ def run_quick_audit(
             "details": details or {},
         }
         if source_path is not None:
-            item["evidence"] = {"source": _file_evidence(source_path, root)}
+            item["evidence"] = {
+                "source": _file_evidence(source_path, root, inventory.get(str(source_path)))
+            }
         if extra_evidence:
             item.setdefault("evidence", {}).update(extra_evidence)
         results.append(item)
@@ -536,7 +560,10 @@ def run_quick_audit(
             ),
             details=leakage,
             extra_evidence={
-                "source_files": [_file_evidence(Path(entry["path"]), root) for entry in python_files[:500]],
+                "source_files": [
+                    _file_evidence(Path(entry["path"]), root, entry)
+                    for entry in python_files[:500]
+                ],
                 "source_file_count": len(python_files),
             },
         )
@@ -570,6 +597,22 @@ def run_quick_audit(
                 summary="TradeGuard audit configuration could not be read as a valid JSON object.",
                 details={"error_type": type(exc).__name__, "error": str(exc)},
                 source_path=config_path,
+            )
+
+    for entry in scan["files"]:
+        source = Path(entry["path"])
+        evidence = _file_evidence(source, root, entry)
+        if evidence.get("source_changed_since_discovery"):
+            add_result(
+                file=entry["relative_path"], check="Source file stability", status="WARNING",
+                summary="The source file size or modification time changed after discovery; results may not describe one stable file snapshot.",
+                details={
+                    "discovered_size_bytes": evidence.get("discovered_size_bytes"),
+                    "current_size_bytes": evidence.get("size_bytes"),
+                    "discovered_modified_at_utc": evidence.get("discovered_modified_at_utc"),
+                    "current_modified_at_utc": evidence.get("modified_at_utc"),
+                },
+                source_path=source,
             )
 
     if scan["scan_truncated"]:
