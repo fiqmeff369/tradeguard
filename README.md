@@ -12,7 +12,7 @@ TradeGuard is a set of composable Python utilities, not an automated trading sys
 
 ## Current status
 
-0.6.0 — interprocedural provenance and training-manifest release. TradeGuard traces selected training-row provenance through project-local helper functions and imports, exports cryptographic dataset manifests from training pipelines, and binds manifest hashes, split counts and row-ID digests to the row-level audit. Static analysis and manifest evidence have explicit scope limits; neither guarantees runtime behavior.
+0.7.0 — universal training provenance and framework integration. TradeGuard now offers a framework-neutral runtime manifest and thin instrumentation adapters for PyTorch, TensorFlow/Keras, scikit-learn, XGBoost and custom training loops. It connects registered dataset bytes, exact split sample IDs, preprocessing fit membership, transformations, feature schemas, training configuration, code/runtime metadata and exported model hashes. The API is documented in [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
 
 ## Install
 
@@ -223,6 +223,24 @@ result = simulate_round_trip(
 print(result.to_dict())
 ```
 
+
+## Universal training provenance (v0.7.0)
+
+TradeGuard is designed as a universal auditor for machine-learning and trading-AI
+projects, not a framework- or model-specific tool. The v0.7.0 runtime recorder
+connects dataset snapshots, actual sample IDs from split operations, preprocessing
+fit inputs, transformations, feature schemas, training configuration, framework
+versions, code revision and model artifact hashes.
+
+Framework adapters are provided for PyTorch custom loops, TensorFlow/Keras,
+scikit-learn and XGBoost. Custom pipelines can use the same lifecycle API without
+adding a framework dependency. Start with the
+[framework integration guide](docs/TRAINING_INTEGRATIONS.md).
+
+The wrappers observe calls explicitly routed through TradeGuard; they do not
+patch arbitrary processes or infer hidden sample IDs. Exact fit membership is
+only PASS when the pipeline supplies its real sample IDs. Missing identity
+evidence remains NOT_VERIFIABLE.
 
 ## Training-pipeline provenance and dataset manifests
 
