@@ -68,6 +68,69 @@ def test_training_run_binds_dataset_split_fit_and_model_artifact(tmp_path):
     assert artifact["sha256"] == payload["model_artifacts"][0]["sha256"]
 
 
+def test_load_dataset_records_exact_loader_input_and_loaded_object(tmp_path):
+    _dataset(tmp_path)
+    seen = []
+
+    def loader(path):
+        seen.append(Path(path).resolve())
+        return path.read_text(encoding="utf-8").splitlines()
+
+    with TrainingRun(tmp_path) as run:
+        dataset_id, loaded = run.load_dataset("training.csv", loader)
+        assert dataset_id == "training.csv"
+        assert len(loaded) == 4
+        assert seen == [(tmp_path / "training.csv").resolve()]
+
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    event = next(item for item in payload["events"] if item["event_type"] == "dataset_loader_completed")
+    assert event["payload"]["dataset_sha256"] == payload["datasets"][0]["sha256"]
+    assert event["payload"]["loaded_length"] == 4
+
+
+def test_fit_preprocessor_blocks_rows_outside_train_split(tmp_path):
+    _dataset(tmp_path)
+
+    class Transformer:
+        fitted = False
+
+        def fit(self, X):
+            self.fitted = True
+            return self
+
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("training.csv")
+        run.record_split(dataset_id, "train", ["a", "b"])
+        transformer = Transformer()
+        with pytest.raises(TrainingProvenanceError, match="Preprocessor fit blocked"):
+            run.fit_preprocessor(
+                transformer,
+                [[1], [3]],
+                dataset_id=dataset_id,
+                fit_row_ids=["a", "c"],
+            )
+        assert transformer.fitted is False
+
+
+def test_apply_transform_records_actual_output_metadata(tmp_path):
+    _dataset(tmp_path)
+    with TrainingRun(tmp_path) as run:
+        dataset_id = run.register_dataset("training.csv")
+        output = run.apply_transform(
+            "double_values",
+            [1, 2],
+            lambda values: [item * 2 for item in values],
+            input_dataset_ids=[dataset_id],
+            library="custom",
+        )
+        assert output == [2, 4]
+
+    payload = json.loads((tmp_path / "artifacts/tradeguard_training_manifest.json").read_text())
+    transform = payload["transformations"][0]
+    assert transform["operation"] == "double_values"
+    assert transform["metadata"]["output_length"] == 2
+
+
 def test_split_digest_is_order_independent_and_duplicate_aware(tmp_path):
     _dataset(tmp_path)
     with TrainingRun(tmp_path) as run:
