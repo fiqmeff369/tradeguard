@@ -1665,6 +1665,37 @@ def audit_training_manifest(
         )
         if dataset_id not in datasets_by_id:
             errors.append(f"Fit operation {index} references an unknown dataset.")
+        sample_count_status = record.get("sample_count_status")
+        if sample_count_status == "FAIL":
+            checks[f"fit_{index}_sample_count"] = "FAIL"
+            errors.append(
+                f"Fit operation {record.get('operation_name', index)!r} sample-ID count "
+                "does not match the observable input sample count."
+            )
+        elif sample_count_status == "PASS":
+            expected_count = record.get("expected_sample_count")
+            observed_count = record.get("fit_row_count")
+            count_matches = (
+                isinstance(expected_count, int)
+                and isinstance(observed_count, int)
+                and expected_count == observed_count
+            )
+            checks[f"fit_{index}_sample_count"] = "PASS" if count_matches else "FAIL"
+            if not count_matches:
+                errors.append(
+                    f"Fit operation {record.get('operation_name', index)!r} has "
+                    "inconsistent expected and recorded sample counts."
+                )
+        elif sample_count_status == "NOT_VERIFIABLE":
+            checks[f"fit_{index}_sample_count"] = "WARNING"
+            warnings.append(
+                f"Fit operation {record.get('operation_name', index)!r} sample count "
+                "could not be independently inferred from its input object."
+            )
+        elif sample_count_status is not None:
+            checks[f"fit_{index}_sample_count"] = "FAIL"
+            errors.append(f"Fit operation {index} has an unknown sample-count status.")
+
         membership = record.get("membership_status")
         if membership == "PASS":
             checks[f"fit_{index}_membership"] = "PASS"
