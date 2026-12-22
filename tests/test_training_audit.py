@@ -162,7 +162,7 @@ def test_audit_training_manifest_detects_fit_input_sample_count_mismatch(tmp_pat
     manifest_path.write_text(json.dumps(payload), encoding="utf-8")
     report = audit_training_manifest(tmp_path)
     assert report["status"] == "FAIL"
-    assert report["checks"]["fit_0_sample_count"] == "FAIL"
+    assert report["checks"]["fit_1_sample_count"] == "FAIL"
 
 
 def test_audit_training_manifest_detects_expected_run_mismatch(tmp_path):
