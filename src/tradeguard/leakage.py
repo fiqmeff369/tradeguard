@@ -108,7 +108,7 @@ def validate_temporal_splits(config: dict[str, Any]) -> dict[str, Any]:
 
     try:
         purge_minutes = float(splits.get("purge_minutes", 0))
-        if purge_minutes < 0 or not pd.notna(purge_minutes):
+        if purge_minutes < 0 or not math.isfinite(purge_minutes):
             raise ValueError
     except (TypeError, ValueError):
         errors.append("purge_minutes must be a finite non-negative number")
