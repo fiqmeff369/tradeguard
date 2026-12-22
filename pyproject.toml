@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tradeguard-toolkit"
-version = "0.6.0"
-description = "Evidence-based quality and integrity validation for trading AI systems."
+version = "0.7.0"
+description = "Framework-neutral quality, integrity and provenance auditing for ML systems."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-keywords = ["algorithmic-trading", "onnx", "pytorch", "backtesting", "data-validation", "machine-learning"]
+keywords = ["algorithmic-trading", "onnx", "pytorch", "tensorflow", "scikit-learn", "xgboost", "data-provenance", "machine-learning"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
@@ -28,6 +28,10 @@ onnx = ["onnx>=1.14", "onnxruntime>=1.16"]
 test = ["pytest>=7.4", "pytest-cov>=4.1"]
 studio = ["streamlit>=1.35"]
 desktop = ["customtkinter>=5.2", "pillow>=10"]
+sklearn = ["scikit-learn>=1.3"]
+pytorch = ["torch>=2.0"]
+tensorflow = ["tensorflow>=2.13"]
+xgboost = ["xgboost>=2.0"]
 all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "streamlit>=1.35", "customtkinter>=5.2", "pillow>=10"]
 
 [project.scripts]
