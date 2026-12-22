@@ -376,4 +376,4 @@ for _format_name, _extensions in (
     ("feather", (".feather",)),
     ("arrow", (".arrow", ".ipc")),
 ):
-    register_dataset_format_adapter(PyArrowDatasetAdapter(_format_name))
+    register_dataset_format_adapter(PyArrowDatasetAdapter(_format_name, _extensions))
