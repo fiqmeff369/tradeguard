@@ -168,6 +168,15 @@ def test_pyarrow_formats_are_streamed_and_audited(tmp_path, format_name):
     assert report["checks"][f"dataset_{path.name}_source_split_identity"] == "PASS"
     assert report["checks"][f"dataset_{path.name}_sha256"] == "PASS"
 
+    quick_audit = run_quick_audit(tmp_path)
+    inspection = next(
+        result for result in quick_audit["results"]
+        if result["file"] == path.name
+        and result["check"] == "Dataset source-format inspection"
+    )
+    assert inspection["status"] == "PASS"
+    assert inspection["details"]["row_count"] == 3
+
 
 def test_register_dataset_validates_declared_parsed_metadata(tmp_path):
     source = tmp_path / "rows.jsonl"
