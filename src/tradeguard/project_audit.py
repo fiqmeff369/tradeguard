@@ -16,7 +16,7 @@ import pandas as pd
 
 from tradeguard.data import validate_mtf_alignment, validate_ohlcv
 from tradeguard.execution_audit import audit_execution_scenarios
-from tradeguard.leakage import scan_python_project
+from tradeguard.leakage import scan_python_project, validate_temporal_splits
 from tradeguard.onnx_tools import inspect_onnx, run_onnx
 from tradeguard.profiling import profile_ohlcv
 
@@ -386,8 +386,16 @@ def run_quick_audit(folder: str | Path) -> dict[str, Any]:
             continue
         try:
             config = json.loads(config_path.read_text(encoding="utf-8"))
+            if "temporal_splits" in config:
+                split_report = validate_temporal_splits(config)
+                results.append({
+                    "file": item["relative_path"], "check": "Temporal train/validation/test split",
+                    "status": split_report["status"], "summary": split_report["summary"],
+                    "details": split_report["details"],
+                })
             execution = audit_execution_scenarios(config)
-            results.append({
+            if "execution_scenarios" in config:
+                results.append({
                 "file": item["relative_path"], "check": "Execution scenario validation",
                 "status": execution["status"], "summary": execution["summary"],
                 "details": execution,
