@@ -72,6 +72,7 @@ def _tracked_training_call(
                 input_data,
                 framework="pytorch" if framework in {"pytorch", "lightning"} else framework,
             ),
+            sample_count_verification_attempted=True,
         )
     elif row_ids is not None:
         raise ValueError("dataset_id is required when exact row_ids are supplied")
