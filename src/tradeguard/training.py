@@ -886,3 +886,289 @@ class TrainingRun:
             if temporary is not None and temporary.exists():
                 temporary.unlink()
         return self.manifest_path
+
+
+def audit_training_manifest(
+    project_root: str | Path,
+    *,
+    manifest_json: str = "artifacts/tradeguard_training_manifest.json",
+    expected_run_id: str | None = None,
+    require_completed: bool = True,
+) -> dict[str, Any]:
+    """Re-verify manifest structure and the current dataset/model artifact bytes.
+
+    This verifies consistency against the manifest itself. It is not a signed
+    attestation: someone able to replace both an artifact and its manifest hash
+    can rewrite the evidence.
+    """
+    checks: dict[str, str] = {}
+    errors: list[str] = []
+    warnings: list[str] = []
+    root = Path(project_root).expanduser().resolve()
+    if not root.is_dir():
+        return {
+            "status": "FAIL",
+            "summary": "The selected project folder does not exist.",
+            "checks": {"project_folder": "FAIL"},
+            "errors": [f"Project folder does not exist: {root}"],
+            "warnings": [],
+        }
+    try:
+        manifest_path = _safe_project_path(root, manifest_json, must_exist=True)
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return {
+            "status": "FAIL",
+            "summary": "The training provenance manifest could not be opened or parsed.",
+            "checks": {"manifest_read": "FAIL"},
+            "errors": [f"{type(exc).__name__}: {exc}"],
+            "warnings": [],
+        }
+
+    if not isinstance(payload, dict):
+        payload = {}
+    schema_ok = (
+        payload.get("schema") == TRAINING_MANIFEST_SCHEMA
+        and payload.get("schema_version") == TRAINING_MANIFEST_VERSION
+    )
+    checks["schema"] = "PASS" if schema_ok else "FAIL"
+    if not schema_ok:
+        errors.append("Training manifest schema identifier or version is unsupported.")
+
+    run = payload.get("run")
+    if not isinstance(run, dict):
+        run = {}
+    run_id = run.get("run_id")
+    run_id_ok = isinstance(run_id, str) and bool(run_id.strip())
+    if expected_run_id is not None:
+        run_id_ok = run_id_ok and run_id == expected_run_id
+        if not run_id_ok:
+            errors.append("Training manifest run_id does not match the expected run.")
+    checks["run_id"] = "PASS" if run_id_ok else "FAIL"
+    if not run_id_ok and expected_run_id is None:
+        errors.append("Training manifest has no non-empty run_id.")
+
+    run_status = run.get("status")
+    if run_status == "COMPLETED" and run.get("finished_at_utc"):
+        checks["run_completion"] = "PASS"
+    elif run_status == "FAILED":
+        checks["run_completion"] = "FAIL"
+        errors.append("The recorded training run finished with FAILED status.")
+    elif require_completed:
+        checks["run_completion"] = "FAIL"
+        errors.append("The training run is not recorded as completed.")
+    else:
+        checks["run_completion"] = "WARNING"
+        warnings.append("The training run has no completed status or finish timestamp.")
+
+    datasets_value = payload.get("datasets")
+    datasets = datasets_value if isinstance(datasets_value, list) else []
+    datasets_by_id: dict[str, dict[str, Any]] = {}
+    for index, dataset in enumerate(datasets):
+        if not isinstance(dataset, dict):
+            checks[f"dataset_{index}"] = "FAIL"
+            errors.append(f"Dataset entry {index} is not an object.")
+            continue
+        dataset_id = dataset.get("dataset_id")
+        if not isinstance(dataset_id, str) or not dataset_id.strip() or dataset_id in datasets_by_id:
+            checks[f"dataset_{index}_identity"] = "FAIL"
+            errors.append(f"Dataset entry {index} has a missing or duplicate dataset_id.")
+            continue
+        datasets_by_id[dataset_id] = dataset
+        relative_path = dataset.get("path")
+        try:
+            dataset_path = _safe_project_path(root, relative_path, must_exist=True)
+            snapshot = _file_snapshot(dataset_path)
+        except (OSError, ValueError, TrainingProvenanceError) as exc:
+            checks[f"dataset_{dataset_id}_file"] = "FAIL"
+            errors.append(f"Dataset {dataset_id!r} could not be verified: {exc}")
+            continue
+        hash_ok = (
+            isinstance(dataset.get("sha256"), str)
+            and len(dataset["sha256"]) == 64
+            and dataset["sha256"] == snapshot["sha256"]
+        )
+        checks[f"dataset_{dataset_id}_sha256"] = "PASS" if hash_ok else "FAIL"
+        if not hash_ok:
+            errors.append(f"Dataset {dataset_id!r} SHA-256 differs from the manifest.")
+        size_ok = dataset.get("size_bytes") == snapshot["size_bytes"]
+        checks[f"dataset_{dataset_id}_size"] = "PASS" if size_ok else "FAIL"
+        if not size_ok:
+            errors.append(f"Dataset {dataset_id!r} byte size differs from the manifest.")
+    if not datasets:
+        checks["datasets_present"] = "WARNING"
+        warnings.append("The manifest contains no registered dataset files.")
+    else:
+        checks["datasets_present"] = "PASS"
+
+    split_values = payload.get("splits")
+    splits = split_values if isinstance(split_values, list) else []
+    seen_splits: set[tuple[str, str]] = set()
+    for index, split in enumerate(splits):
+        key = f"split_{index}"
+        if not isinstance(split, dict):
+            checks[key] = "FAIL"
+            errors.append(f"Split entry {index} is not an object.")
+            continue
+        dataset_id = split.get("dataset_id")
+        split_name = split.get("split_name")
+        pair = (str(dataset_id), str(split_name))
+        if dataset_id not in datasets_by_id or not split_name or pair in seen_splits:
+            checks[f"{key}_reference"] = "FAIL"
+            errors.append(f"Split entry {index} has an invalid dataset reference or duplicate name.")
+        else:
+            checks[f"{key}_reference"] = "PASS"
+        seen_splits.add(pair)
+        digest = split.get("row_id_digest")
+        digest_ok = (
+            isinstance(digest, str)
+            and len(digest) == 64
+            and split.get("row_id_digest_algorithm") == ROW_ID_DIGEST_ALGORITHM
+        )
+        checks[f"{key}_identity_digest"] = "PASS" if digest_ok else "FAIL"
+        if not digest_ok:
+            errors.append(f"Split entry {index} has an invalid row-ID digest or algorithm.")
+        row_count = split.get("row_count")
+        unique_count = split.get("unique_row_id_count")
+        duplicate_count = split.get("duplicate_row_id_count")
+        counts_ok = (
+            isinstance(row_count, int) and row_count > 0
+            and isinstance(unique_count, int) and 0 < unique_count <= row_count
+            and isinstance(duplicate_count, int)
+            and duplicate_count == row_count - unique_count
+        )
+        checks[f"{key}_row_counts"] = "PASS" if counts_ok else "FAIL"
+        if not counts_ok:
+            errors.append(f"Split entry {index} has inconsistent row counts.")
+        overlap_count = split.get("overlap_count_with_other_splits", 0)
+        try:
+            overlap_count = int(overlap_count)
+        except (TypeError, ValueError):
+            overlap_count = -1
+        checks[f"{key}_cross_split_overlap"] = (
+            "FAIL" if overlap_count != 0 else "PASS"
+        )
+        if overlap_count != 0:
+            errors.append(f"Split {split_name!r} reports sample IDs overlapping another split.")
+    if not splits:
+        checks["splits_present"] = "WARNING"
+        warnings.append("No split sample identities were recorded.")
+    else:
+        checks["splits_present"] = "PASS"
+
+    fit_records: list[dict[str, Any]] = []
+    for group_name in ("preprocessing", "fit_operations"):
+        group = payload.get(group_name)
+        if isinstance(group, list):
+            fit_records.extend(item for item in group if isinstance(item, dict))
+            if len(fit_records) == 0 and group_name == "fit_operations":
+                pass
+    for index, record in enumerate(fit_records):
+        dataset_id = record.get("dataset_id")
+        checks[f"fit_{index}_dataset_reference"] = (
+            "PASS" if dataset_id in datasets_by_id else "FAIL"
+        )
+        if dataset_id not in datasets_by_id:
+            errors.append(f"Fit operation {index} references an unknown dataset.")
+        membership = record.get("membership_status")
+        if membership == "PASS":
+            checks[f"fit_{index}_membership"] = "PASS"
+        elif membership == "FAIL":
+            checks[f"fit_{index}_membership"] = "FAIL"
+            errors.append(
+                f"Fit operation {record.get('operation_name', index)!r} includes sample IDs "
+                "outside its declared training split."
+            )
+        elif membership == "NOT_VERIFIABLE":
+            checks[f"fit_{index}_membership"] = "WARNING"
+            warnings.append(
+                f"Fit operation {record.get('operation_name', index)!r} has no verifiable "
+                "exact sample-ID membership evidence."
+            )
+        else:
+            checks[f"fit_{index}_membership"] = "FAIL"
+            errors.append(f"Fit operation {index} has an unknown membership status.")
+    if not fit_records:
+        checks["fit_operations_present"] = "WARNING"
+        warnings.append("No preprocessing or model fit operations were recorded.")
+    else:
+        checks["fit_operations_present"] = "PASS"
+
+    transforms_value = payload.get("transformations")
+    transforms = transforms_value if isinstance(transforms_value, list) else []
+    for index, transform in enumerate(transforms):
+        key = f"transform_{index}_dataset_references"
+        if not isinstance(transform, dict):
+            checks[key] = "FAIL"
+            errors.append(f"Transformation entry {index} is not an object.")
+            continue
+        inputs = transform.get("input_dataset_ids")
+        valid_inputs = isinstance(inputs, list) and bool(inputs) and all(
+            item in datasets_by_id for item in inputs
+        )
+        output_id = transform.get("output_dataset_id")
+        valid_output = output_id is None or output_id in datasets_by_id
+        checks[key] = "PASS" if valid_inputs and valid_output else "FAIL"
+        if not (valid_inputs and valid_output):
+            errors.append(f"Transformation entry {index} references an unknown dataset.")
+
+    artifacts_value = payload.get("model_artifacts")
+    artifacts = artifacts_value if isinstance(artifacts_value, list) else []
+    for index, artifact in enumerate(artifacts):
+        key = f"model_artifact_{index}"
+        if not isinstance(artifact, dict):
+            checks[key] = "FAIL"
+            errors.append(f"Model artifact entry {index} is not an object.")
+            continue
+        try:
+            artifact_path = _safe_project_path(root, artifact.get("path"), must_exist=True)
+            snapshot = _file_snapshot(artifact_path)
+        except (OSError, ValueError, TrainingProvenanceError) as exc:
+            checks[key] = "FAIL"
+            errors.append(f"Model artifact {index} could not be verified: {exc}")
+            continue
+        hash_ok = (
+            isinstance(artifact.get("sha256"), str)
+            and len(artifact["sha256"]) == 64
+            and artifact["sha256"] == snapshot["sha256"]
+        )
+        size_ok = artifact.get("size_bytes") == snapshot["size_bytes"]
+        checks[f"{key}_sha256"] = "PASS" if hash_ok else "FAIL"
+        checks[f"{key}_size"] = "PASS" if size_ok else "FAIL"
+        if not hash_ok:
+            errors.append(f"Model artifact {artifact.get('path')!r} SHA-256 differs from the manifest.")
+        if not size_ok:
+            errors.append(f"Model artifact {artifact.get('path')!r} byte size differs from the manifest.")
+    if not artifacts:
+        checks["model_artifacts_present"] = "WARNING"
+        warnings.append("No exported model artifact was bound to this training run.")
+    else:
+        checks["model_artifacts_present"] = "PASS"
+
+    if not run.get("code_revision"):
+        checks["code_revision"] = "WARNING"
+        warnings.append("A local Git code revision was not available for this run.")
+    else:
+        checks["code_revision"] = "PASS"
+
+    status = "FAIL" if errors else ("WARNING" if warnings else "PASS")
+    summary = (
+        f"Verified training run {run_id!r}: {len(datasets_by_id)} datasets, "
+        f"{len(splits)} split records, {len(fit_records)} fit operations and "
+        f"{len(artifacts)} model artifacts."
+    )
+    return {
+        "status": status,
+        "summary": summary,
+        "run_id": run_id,
+        "checks": checks,
+        "errors": errors,
+        "warnings": warnings,
+        "counts": {
+            "datasets": len(datasets_by_id),
+            "splits": len(splits),
+            "fit_operations": len(fit_records),
+            "transformations": len(transforms),
+            "model_artifacts": len(artifacts),
+        },
+    }
