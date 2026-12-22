@@ -10,3 +10,12 @@ def test_compare_outputs_detects_mismatch():
     report = compare_outputs({"signal": np.array([1.0])}, {"signal": np.array([0.0])})
     assert not report.passed
     assert report.errors
+
+
+import pytest
+
+
+@pytest.mark.parametrize("atol,rtol", [(-1, 0), (0, -1), (float("nan"), 0), (0, float("inf"))])
+def test_compare_outputs_rejects_invalid_tolerances(atol, rtol):
+    with pytest.raises(ValueError, match="finite non-negative"):
+        compare_outputs({"x": np.array([1.0])}, {"x": np.array([1.0])}, atol=atol, rtol=rtol)
