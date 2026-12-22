@@ -677,6 +677,68 @@ class TrainingRun:
         self.record_event("transformation_recorded", **record)
         return dict(record)
 
+    def apply_transform(
+        self,
+        operation: str,
+        data: Any,
+        transform: Any,
+        *transform_args: Any,
+        input_dataset_ids: Sequence[str],
+        library: str | None = None,
+        parameters: Mapping[str, Any] | None = None,
+        transform_kwargs: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Execute a transformation and capture its runtime input/output boundary."""
+        self._ensure_open()
+        if not callable(transform):
+            raise TypeError("transform must be callable")
+        for dataset_id in input_dataset_ids:
+            self._require_dataset(dataset_id)
+        self.record_event(
+            "transformation_started",
+            operation=str(operation),
+            input_dataset_ids=list(input_dataset_ids),
+            library=library,
+            parameters=parameters or {},
+        )
+        try:
+            output = transform(data, *transform_args, **dict(transform_kwargs or {}))
+        except BaseException as exc:
+            self.record_event(
+                "transformation_failed",
+                operation=str(operation),
+                exception_type=type(exc).__name__,
+                exception_message=str(exc)[:1000],
+            )
+            raise
+        shape = getattr(output, "shape", None)
+        try:
+            output_shape = [int(item) if item is not None else None for item in shape] if shape is not None else None
+        except (TypeError, ValueError):
+            output_shape = repr(shape)[:200]
+        try:
+            output_length = int(len(output))
+        except (TypeError, ValueError, AttributeError, OverflowError):
+            output_length = None
+        output_metadata = {
+            "output_object_type": _object_type(output),
+            "output_length": output_length,
+            "output_shape": output_shape,
+        }
+        self.record_transform(
+            operation,
+            input_dataset_ids=input_dataset_ids,
+            library=library,
+            parameters=parameters,
+            metadata=output_metadata,
+        )
+        self.record_event(
+            "transformation_completed",
+            operation=str(operation),
+            output=output_metadata,
+        )
+        return output
+
     def record_feature_schema(
         self,
         feature_names: Sequence[str],
