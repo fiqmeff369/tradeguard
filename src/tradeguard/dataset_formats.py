@@ -157,10 +157,9 @@ class JsonLinesDatasetAdapter:
 class PyArrowDatasetAdapter:
     """Parquet, Feather and Arrow IPC adapter with bounded record-batch reads."""
 
-    extensions = (".parquet", ".pq", ".feather", ".arrow", ".ipc")
-
-    def __init__(self, format_name: str) -> None:
+    def __init__(self, format_name: str, extensions: Sequence[str]) -> None:
         self.format_name = format_name
+        self.extensions = tuple(extensions)
 
     @staticmethod
     def _modules() -> tuple[Any, Any, Any, Any]:
