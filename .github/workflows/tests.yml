@@ -16,11 +16,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
-        run: python -m pip install -e ".[test,arrow,hdf5]"
+        run: python -m pip install -e ".[test,arrow,hdf5,onnx]"
       - name: Compile source
         run: python -m compileall -q src
       - name: Validate web JavaScript
         if: matrix.python-version == '3.12'
         run: node --check web/app.js
+      - name: Install browser test dependencies
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
       - name: Test
         run: python -m pytest
