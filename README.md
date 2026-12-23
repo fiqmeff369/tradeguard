@@ -75,21 +75,21 @@ See [the desktop installation guide](docs/DESKTOP_INSTALL.md) and [the Studio gu
 
 ## Web app — TradeGuard Web (Hybrid)
 
-A browser-based workspace is being added alongside the Python toolkit and desktop
-Studio. The static interface is designed for GitHub Pages; an optional local Python
-connector exposes selected existing audit functions without sending project files
-to a TradeGuard cloud service.
+TradeGuard Web provides a GitHub Pages interface backed by an optional loopback-only
+Python connector. The browser exposes CSV OHLCV/MTF checks, generic dataset inspection
+(CSV, JSONL, SQLite, Parquet, Feather, Arrow and HDF5), ONNX inspection, and ZIP-based
+project audits with training-manifest verification.
 
-The first web milestone supports CSV OHLCV integrity checks, MTF availability
-checks, browser-side SHA-256 fingerprints and ONNX graph inspection through the
-local connector. It does not yet expose every Python dataset adapter, project scan
-or framework provenance hook in the browser.
+The Python engine retains framework-neutral training provenance adapters for
+PyTorch, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and
+Hugging Face Trainer. These adapters record actual training calls only when a
+pipeline explicitly uses TradeGuard's wrappers; the web audit verifies that evidence
+and does not execute uploaded code.
 
-See [TradeGuard Web — Hybrid Setup](docs/WEB_HYBRID.md) for the local connector,
-security model and GitHub Pages deployment instructions. The Pages workflow is
-configured to deploy after the feature is merged to `main`; enable **Settings →
-Pages → Build and deployment → GitHub Actions** in the repository if Pages has
-not been enabled before.
+See [TradeGuard Web — Hybrid Setup](docs/WEB_HYBRID.md) for installation, optional
+dependencies, privacy/security boundaries and GitHub Pages deployment instructions.
+Enable **Settings → Pages → Build and deployment → GitHub Actions** if Pages has
+not been enabled for the repository.
 
 ## Quick start
 
