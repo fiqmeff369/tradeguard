@@ -1,19 +1,19 @@
-# TradeGuard Toolkit
+# Alpha Fusion Tools
 
 **Open-source validation utilities for trading machine-learning systems.**
 
-TradeGuard helps developers inspect four failure points that often get treated separately:
+Alpha Fusion Tools helps developers inspect four failure points that often get treated separately:
 
 1. **Model deployment:** does an ONNX graph expose the expected inputs and outputs, and do its numerical outputs match a reference implementation?
 2. **Market data and leakage:** are OHLCV bars internally consistent, were multi-timeframe features available at decision time, and do declared train/validation/test splits respect chronology and purge gaps?
 3. **Execution assumptions:** how do bid/ask spread, adverse slippage, commission, and swap affect a simple round trip?
 4. **Training provenance:** can the saved model be traced to the exact registered dataset bytes, split sample IDs, preprocessing fit inputs, run configuration and model artifact?
 
-TradeGuard is a set of composable Python utilities, not an automated trading system, a broker, or a profitability guarantee.
+Alpha Fusion Tools is a set of composable Python utilities, not an automated trading system, a broker, or a profitability guarantee.
 
 ## Current status
 
-0.9.0 — multi-format source provenance and fit-input consistency checks. TradeGuard now streams source identities from CSV, JSONL/NDJSON, SQLite tables/views, Parquet, Feather, Arrow IPC and columnar HDF5 groups. PyArrow and h5py remain optional dependencies. Framework adapters cover PyTorch loops/Lightning, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost and Hugging Face Trainer/Datasets. Where an input's sample count is unambiguous, fit adapters compare it with the supplied sample-ID count and report mismatches rather than accepting inconsistent provenance. See [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
+0.9.0 — multi-format source provenance and fit-input consistency checks. Alpha Fusion Tools now streams source identities from CSV, JSONL/NDJSON, SQLite tables/views, Parquet, Feather, Arrow IPC and columnar HDF5 groups. PyArrow and h5py remain optional dependencies. Framework adapters cover PyTorch loops/Lightning, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost and Hugging Face Trainer/Datasets. Where an input's sample count is unambiguous, fit adapters compare it with the supplied sample-ID count and report mismatches rather than accepting inconsistent provenance. See [Generic Training Provenance and Framework Integrations](docs/TRAINING_INTEGRATIONS.md).
 
 ## Install
 
@@ -52,11 +52,11 @@ SQLite support uses Python's standard library and needs no extra package. The
 native Windows Studio installer bundles PyArrow and h5py for both optional
 scientific data formats.
 
-## Native desktop app — TradeGuard Studio
+## Native desktop app — Alpha Fusion Tools Studio
 
-**Recommended for non-technical users:** TradeGuard Studio is packaged as a native Windows desktop application, in the same general download/install/launch flow used by tools such as Netron.
+**Recommended for non-technical users:** Alpha Fusion Tools Studio is packaged as a native Windows desktop application, in the same general download/install/launch flow used by tools such as Netron.
 
-After the Windows desktop build completes, the installer is available as the `TradeGuard-Studio-Windows-Installer` artifact on that workflow run. A public GitHub Release will be published after the release candidate is verified. For the intended end-user flow, download the installer, run it, and open TradeGuard Studio from the Windows Start Menu.
+After the Windows desktop build completes, the installer is available as the `TradeGuard-Studio-Windows-Installer` artifact on that workflow run. A public GitHub Release will be published after the release candidate is verified. For the intended end-user flow, download the installer, run it, and open Alpha Fusion Tools Studio from the Windows Start Menu.
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
@@ -73,9 +73,9 @@ tradeguard-studio
 
 See [the desktop installation guide](docs/DESKTOP_INSTALL.md) and [the Studio guide](docs/STUDIO_GUIDE.md).
 
-## Web app — TradeGuard Web (Hybrid)
+## Web app — Alpha Fusion Tools Web (Hybrid)
 
-TradeGuard Web provides a GitHub Pages interface backed by an optional loopback-only
+Alpha Fusion Tools Web provides a GitHub Pages interface backed by an optional loopback-only
 Python connector. The browser exposes CSV OHLCV/MTF checks, generic dataset inspection
 (CSV, JSONL, SQLite, Parquet, Feather, Arrow and HDF5), ONNX inspection, and ZIP-based
 project audits with training-manifest verification.
@@ -83,10 +83,10 @@ project audits with training-manifest verification.
 The Python engine retains framework-neutral training provenance adapters for
 PyTorch, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and
 Hugging Face Trainer. These adapters record actual training calls only when a
-pipeline explicitly uses TradeGuard's wrappers; the web audit verifies that evidence
+pipeline explicitly uses Alpha Fusion Tools' wrappers; the web audit verifies that evidence
 and does not execute uploaded code.
 
-See [TradeGuard Web — Hybrid Setup](docs/WEB_HYBRID.md) for installation, optional
+See [Alpha Fusion Tools Web — Hybrid Setup](docs/WEB_HYBRID.md) for installation, optional
 dependencies, privacy/security boundaries and GitHub Pages deployment instructions.
 Enable **Settings → Pages → Build and deployment → GitHub Actions** if Pages has
 not been enabled for the repository.
@@ -261,7 +261,7 @@ print(result.to_dict())
 
 ## Universal training provenance (v0.8.0)
 
-TradeGuard is designed as a universal auditor for machine-learning and trading-AI
+Alpha Fusion Tools is designed as a universal auditor for machine-learning and trading-AI
 projects, not a framework- or model-specific tool. The v0.8.0 runtime recorder
 connects dataset snapshots, actual sample IDs from split operations, preprocessing
 fit inputs, transformations, feature schemas, training configuration, framework
@@ -348,7 +348,7 @@ Bug reports, test cases, documentation improvements, and adapters are welcome. P
 
 ## Support the project — Traktir Kopi ☕
 
-If TradeGuard is useful to you and you would like to support its development, you can traktir kopi through DANA:
+If Alpha Fusion Tools is useful to you and you would like to support its development, you can traktir kopi through DANA:
 
 **DANA: `085947305271`**
 
