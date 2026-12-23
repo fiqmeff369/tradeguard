@@ -158,8 +158,13 @@ def make_handler(allowed_origins:set[str]):
                             manifest_payload=json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
                         except (OSError,json.JSONDecodeError):
                             manifest_payload={}
-                        framework_evidence=sorted({str(item.get("framework")) for item in manifest_payload.get("fit_operations", []) if isinstance(item, dict) and item.get("framework")})
-                        payload={"status":project_report["overall_status"],"audit":"project-and-training-provenance",
+                        fit_operations=manifest_payload.get("fit_operations", [])
+                        if not isinstance(fit_operations,list): fit_operations=[]
+                        framework_evidence=sorted({str(item.get("framework")) for item in fit_operations if isinstance(item, dict) and item.get("framework")})
+                        statuses={project_report["overall_status"],provenance.get("status","NOT_VERIFIABLE")}
+                        combined_status="FAIL" if "FAIL" in statuses else ("WARNING" if "WARNING" in statuses else ("REVIEW" if "NOT_VERIFIABLE" in statuses or "REVIEW" in statuses else "PASS"))
+                        project_report["project_path"]=root.name
+                        payload={"status":combined_status,"audit":"project-and-training-provenance",
                             "report":{"project_audit":project_report,"training_provenance":provenance,"frameworks_recorded_in_manifest":framework_evidence,
                                 "provenance_note":"Framework adapters (PyTorch, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and Hugging Face) record actual calls only when the project uses TradeGuard wrappers. Static scanning cannot prove instrumentation."}}
                     self._send(200,payload); return
