@@ -219,7 +219,7 @@ def test_project_audit_verifies_framework_training_manifest(tmp_path):
     project = tmp_path / "demo"
     project.mkdir()
     (project / "training.csv").write_text(
-        "sample_id,value\\na,1\\nb,2\\n",
+        "sample_id,value\na,1\nb,2\n",
         encoding="utf-8",
     )
     with TrainingRun(project, framework="scikit-learn") as run:
