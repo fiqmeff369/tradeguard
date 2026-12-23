@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse, json, os, stat, tempfile, zipfile
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BytesIO
+from io import BytesIO\nfrom itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -136,7 +136,7 @@ def make_handler(allowed_origins:set[str]):
                     if one("batch_size"): options["batch_size"]=int(one("batch_size"))
                     with tempfile.TemporaryDirectory(prefix="tradeguard-dataset-") as folder:
                         path=Path(folder)/("uploaded"+suffix); path.write_bytes(raw)
-                        info=inspect_dataset_file(path,options=options); sample=list(iter_dataset_records(path,options=options))[:5]
+                        info=inspect_dataset_file(path,options=options); sample=list(islice(iter_dataset_records(path,options=options),5))
                     self._send(200,{"status":"INSPECTED","audit":"dataset-inspection","report":{
                         "format":info.format,"columns":list(info.columns),"row_count":info.row_count,"sample_records":sample,
                         "optional_dependencies":{"parquet":"tradeguard-toolkit[arrow]","feather":"tradeguard-toolkit[arrow]",
