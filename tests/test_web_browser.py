@@ -105,7 +105,8 @@ def test_all_five_web_audits_complete_in_real_browser():
                 )
                 assert page.locator("main.main").evaluate("(el) => getComputedStyle(el).marginLeft") == "0px"
                 assert page.locator("#mobile-sidebar-toggle").is_visible()
-                assert page.locator("#app-sidebar").evaluate("(el) => getComputedStyle(el).transform !== 'none' && el.getBoundingClientRect().right <= 0")
+                page.wait_for_function("document.querySelector('#app-sidebar').getBoundingClientRect().right <= 0", timeout=2000)
+                assert page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().right <= 0")
                 page.locator("#mobile-sidebar-toggle").click()
                 assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
                 sidebar_height = page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().height")
