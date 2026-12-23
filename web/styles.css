@@ -8,9 +8,8 @@
 @media(max-width:760px){.audit-tabs{flex-wrap:nowrap}.audit-tab{white-space:nowrap}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Alpha Fusion Tools brand system */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap');
 :root{--accent:#8be0bd;--accent2:#b8f3d8}
-body{font-family:'Noto Sans',Arial,sans-serif}
+body{font-family:'Noto Sans',Arial,sans-serif} code,pre,.guide-tag,.guide-steps li:before{font-family:'Roboto Mono',monospace}
 .brand,.panel h2,.capabilities h2,h1,.capability h3,.privacy-strip h3{font-family:'Noto Sans',Arial,sans-serif}
 .brand-mark{width:38px;height:38px;flex:none;border-radius:11px;background:transparent;object-fit:contain}
 .nav-label{margin:27px 0 9px 9px}
