@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import threading
+from http.client import HTTPConnection
+
+from http.server import ThreadingHTTPServer
+
+from tradeguard.web_connector import make_handler
+
+
+def _server():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler({"https://fiqmeff369.github.io"}))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server
+
+
+def test_health_endpoint_and_cors():
+    server = _server()
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/health", headers={"Origin": "https://fiqmeff369.github.io"})
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert response.getheader("Access-Control-Allow-Origin") == "https://fiqmeff369.github.io"
+        assert b'"ohlcv-csv"' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_disallowed_origin_is_rejected():
+    server = _server()
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/health", headers={"Origin": "https://evil.example"})
+        response = conn.getresponse()
+        assert response.status == 403
+        response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ohlcv_csv_audit():
+    server = _server()
+    try:
+        csv = b"time,open,high,low,close,volume\n2026-01-01T00:00:00Z,1,2,0.5,1.5,10\n2026-01-01T00:01:00Z,1.5,2,1,1.7,11\n"
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("POST", "/v1/audit/ohlcv", body=csv, headers={"Content-Type": "text/csv", "Content-Length": str(len(csv))})
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert b'"status": "PASS"' in body
+        assert b'"rows": 2' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_mtf_future_timestamp_is_failed():
+    server = _server()
+    try:
+        csv = b"decision_time,h1_available_at\n2026-01-01T00:00:00Z,2026-01-01T01:00:00Z\n"
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("POST", "/v1/audit/mtf?source_time_cols=h1_available_at", body=csv, headers={"Content-Type": "text/csv", "Content-Length": str(len(csv))})
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert b'"status": "FAIL"' in body
+        assert b'"future_timestamp_violations": 1' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_unsupported_endpoint_is_rejected():
+    server = _server()
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("POST", "/v1/execute", body=b"x", headers={"Content-Type": "text/csv", "Content-Length": "1"})
+        response = conn.getresponse()
+        assert response.status == 404
+        response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
