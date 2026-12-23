@@ -114,13 +114,13 @@ HDF5 uses h5py. Both scientific-format dependencies are optional.
 Install Arrow support with:
 
 ~~~bash
-pip install tradeguard-toolkit[arrow]
+pip install tradeguard[arrow]
 ~~~
 
 Install HDF5 support with:
 
 ~~~bash
-pip install tradeguard-toolkit[hdf5]
+pip install tradeguard[hdf5]
 ~~~
 
 Supported suffixes are .csv, .jsonl, .ndjson, .sqlite, .sqlite3, .db,
@@ -268,10 +268,10 @@ booster = train_xgboost(
 ~~~
 
 Install only the framework extra needed by the project, for example
-pip install tradeguard-toolkit[pytorch],
-pip install tradeguard-toolkit[tensorflow],
-pip install tradeguard-toolkit[sklearn], or
-pip install tradeguard-toolkit[xgboost]. The wrappers are lazy and the core
+pip install tradeguard[pytorch],
+pip install tradeguard[tensorflow],
+pip install tradeguard[sklearn], or
+pip install tradeguard[xgboost]. The wrappers are lazy and the core
 provenance recorder does not require those framework packages.
 
 
