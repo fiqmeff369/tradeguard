@@ -111,7 +111,11 @@ def test_all_five_web_audits_complete_in_real_browser():
                 assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
                 sidebar_height = page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().height")
                 assert sidebar_height >= 699, f"Expanded mobile sidebar is only {sidebar_height}px tall"
-                assert page.locator("#app-sidebar .sidebar-brand-header").evaluate("(el) => getComputedStyle(el).display") == "grid"
+                header = page.locator("#app-sidebar .sidebar-brand-header")
+                assert header.evaluate("(el) => getComputedStyle(el).display") == "flex"
+                brand_box = page.locator("#app-sidebar .brand").evaluate("(el) => el.getBoundingClientRect().toJSON()")
+                close_box = page.locator("#sidebar-toggle").evaluate("(el) => el.getBoundingClientRect().toJSON()")
+                assert brand_box["left"] < close_box["left"] and brand_box["right"] <= close_box["left"], "Brand and close control must occupy separate header columns"
                 brand_mark = page.locator("#app-sidebar .brand-mark")
                 assert brand_mark.is_visible()
                 assert brand_mark.evaluate("(img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width >= 40"), "Monkey logo must render at a visible size"
