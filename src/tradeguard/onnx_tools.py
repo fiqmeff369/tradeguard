@@ -61,7 +61,7 @@ def inspect_onnx(model_path: str) -> dict:
         import onnx
         from onnx import TensorProto
     except ImportError as exc:
-        raise RuntimeError("Install ONNX support with: pip install 'tradeguard-toolkit[onnx]'") from exc
+        raise RuntimeError("Install ONNX support with: pip install 'tradeguard[onnx]'") from exc
     model = onnx.load(model_path)
     onnx.checker.check_model(model)
     initializer_names = {item.name for item in model.graph.initializer}
@@ -83,7 +83,7 @@ def run_onnx(model_path: str, inputs: Mapping[str, Any], *, providers: list[str]
     try:
         import onnxruntime as ort
     except ImportError as exc:
-        raise RuntimeError("Install ONNX support with: pip install 'tradeguard-toolkit[onnx]'") from exc
+        raise RuntimeError("Install ONNX support with: pip install 'tradeguard[onnx]'") from exc
     session = ort.InferenceSession(model_path, providers=providers)
     expected, supplied = {item.name for item in session.get_inputs()}, set(inputs)
     if expected != supplied:
