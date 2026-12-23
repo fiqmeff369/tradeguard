@@ -154,8 +154,10 @@ def make_handler(allowed_origins:set[str]):
                             "status":"NOT_VERIFIABLE","summary":"No TradeGuard training manifest was found.",
                             "checks":{"manifest_presence":"NOT_VERIFIABLE"},"errors":[],
                             "warnings":["Use the generic TrainingRun API and framework adapters to record auditable training evidence."]}
+                        manifest_payload=json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+                        framework_evidence=sorted({str(item.get("framework")) for item in manifest_payload.get("fit_operations", []) if isinstance(item, dict) and item.get("framework")})
                         payload={"status":project_report["overall_status"],"audit":"project-and-training-provenance",
-                            "report":{"project_audit":project_report,"training_provenance":provenance,
+                            "report":{"project_audit":project_report,"training_provenance":provenance,"frameworks_recorded_in_manifest":framework_evidence,
                                 "provenance_note":"Framework adapters (PyTorch, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and Hugging Face) record actual calls only when the project uses TradeGuard wrappers. Static scanning cannot prove instrumentation."}}
                     self._send(200,payload); return
             except (UnicodeDecodeError,pd.errors.ParserError,ValueError,RuntimeError,OSError,KeyError,ImportError,zipfile.BadZipFile) as exc:
