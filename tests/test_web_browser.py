@@ -111,7 +111,10 @@ def test_all_five_web_audits_complete_in_real_browser():
                 assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
                 sidebar_height = page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().height")
                 assert sidebar_height >= 699, f"Expanded mobile sidebar is only {sidebar_height}px tall"
-                assert page.locator("#app-sidebar .brand-mark").is_visible()
+                assert page.locator("#app-sidebar .sidebar-brand-header").evaluate("(el) => getComputedStyle(el).display") == "grid"
+                brand_mark = page.locator("#app-sidebar .brand-mark")
+                assert brand_mark.is_visible()
+                assert brand_mark.evaluate("(img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width >= 40"), "Monkey logo must render at a visible size"
                 brand_name = page.locator("#app-sidebar .brand>span")
                 assert brand_name.is_visible(), "Alpha Fusion wordmark must be visible in the open drawer"
                 assert "ALPHA FUSION" in brand_name.inner_text()
