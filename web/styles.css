@@ -280,3 +280,30 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   .sidebar-collapsed .sidebar .brand>span{display:none!important;}
   .sidebar-collapsed .sidebar .brand-mark{display:block!important;visibility:visible!important;opacity:1!important;width:42px!important;height:42px!important;min-width:42px!important;flex:0 0 42px!important;object-fit:contain!important;}
 }
+
+
+/* Expanded mobile drawer: keep the project logo and Alpha Fusion wordmark visible. */
+@media(max-width:700px){
+  body.sidebar-expanded #app-sidebar .brand{
+    display:flex!important;visibility:visible!important;opacity:1!important;
+    order:0!important;flex:0 0 auto!important;align-items:center!important;
+    justify-content:flex-start!important;gap:11px!important;
+    width:100%!important;min-height:44px!important;margin:0 0 18px!important;
+    overflow:visible!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand .brand-mark{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    width:42px!important;height:42px!important;min-width:42px!important;
+    flex:0 0 42px!important;object-fit:contain!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand>span{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    flex:1 1 auto!important;min-width:0!important;color:#f5f5f5!important;
+    font-size:13px!important;line-height:1.35!important;white-space:normal!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand>span small{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    color:#9a9a9a!important;font-size:9px!important;
+  }
+  body.sidebar-expanded #app-sidebar #sidebar-toggle{order:1!important;flex:0 0 38px!important;}
+}
