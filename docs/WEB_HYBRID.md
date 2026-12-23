@@ -127,9 +127,11 @@ allowlist before starting the connector.
 ## GitHub Pages deployment
 
 The workflow in `.github/workflows/pages.yml` deploys the static `web/` directory
-when changes reach `main`. In repository settings, set **Pages → Build and
-deployment → Source** to **GitHub Actions**. The first deployment may require
-enabling Pages for the repository.
+when changes reach `main`. In repository settings, open **Settings → Pages**,
+then set **Build and deployment → Source** to **GitHub Actions**. The first
+deployment requires this one-time repository setting. After saving it, open
+**Actions → Deploy TradeGuard Web → Run workflow**, choose branch `main`, and
+start the workflow.
 
 ## Limitations
 
