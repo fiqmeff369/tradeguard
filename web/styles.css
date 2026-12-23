@@ -347,14 +347,14 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
 }
 
 
-/* Sidebar header is a real two-column layout on mobile, not reordered flex children. */
-.sidebar-brand-header{display:contents}
+/* Stable mobile drawer brand header: keep the logo, wordmark and close control in one flex row. */
 @media(max-width:700px){
   body.sidebar-expanded #app-sidebar .sidebar-brand-header{
-    display:grid!important;
-    grid-template-columns:minmax(0,1fr) 38px!important;
+    display:flex!important;
+    flex-direction:row!important;
     align-items:center!important;
-    column-gap:12px!important;
+    justify-content:space-between!important;
+    gap:12px!important;
     width:100%!important;
     min-height:48px!important;
     margin:0 0 22px!important;
@@ -363,18 +363,14 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   }
   body.sidebar-expanded #app-sidebar .sidebar-brand-header>.brand{
     display:flex!important;
-    position:static!important;
-    inset:auto!important;
     order:0!important;
-    width:100%!important;
-    max-width:none!important;
+    flex:1 1 auto!important;
+    width:auto!important;
     min-width:0!important;
     min-height:46px!important;
     height:auto!important;
     margin:0!important;
     padding:0!important;
-    flex:initial!important;
-    align-self:center!important;
     align-items:center!important;
     justify-content:flex-start!important;
     gap:11px!important;
@@ -384,18 +380,18 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   }
   body.sidebar-expanded #app-sidebar .sidebar-brand-header>.brand>.brand-mark{
     display:block!important;
+    visibility:visible!important;
+    opacity:1!important;
     width:42px!important;
     height:42px!important;
     min-width:42px!important;
     flex:0 0 42px!important;
     object-fit:contain!important;
-    visibility:visible!important;
-    opacity:1!important;
   }
   body.sidebar-expanded #app-sidebar .sidebar-brand-header>.brand>span{
     display:block!important;
-    min-width:0!important;
     flex:1 1 auto!important;
+    min-width:0!important;
     color:#f5f5f5!important;
     font-size:13px!important;
     line-height:1.35!important;
@@ -415,16 +411,15 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   }
   body.sidebar-expanded #app-sidebar .sidebar-brand-header>#sidebar-toggle{
     display:grid!important;
-    position:static!important;
-    inset:auto!important;
     order:0!important;
-    align-self:center!important;
-    justify-self:end!important;
+    position:static!important;
     width:38px!important;
     height:38px!important;
     min-width:38px!important;
     margin:0!important;
-    flex:none!important;
+    flex:0 0 38px!important;
+    align-self:center!important;
+    justify-self:auto!important;
     visibility:visible!important;
     opacity:1!important;
   }
