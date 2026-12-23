@@ -272,3 +272,11 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
  body.sidebar-expanded{overflow:hidden!important}
 }
 @media(min-width:701px){.mobile-menu-toggle{display:none!important}}
+
+
+/* Collapsed desktop rail: show only the original monkey mark, never clipped brand text. */
+@media(min-width:701px){
+  .sidebar-collapsed .sidebar .brand{justify-content:center!important;width:100%!important;min-width:0!important;}
+  .sidebar-collapsed .sidebar .brand>span{display:none!important;}
+  .sidebar-collapsed .sidebar .brand-mark{display:block!important;visibility:visible!important;opacity:1!important;width:42px!important;height:42px!important;min-width:42px!important;flex:0 0 42px!important;object-fit:contain!important;}
+}
