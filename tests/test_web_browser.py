@@ -127,7 +127,7 @@ def test_all_five_web_audits_complete_in_real_browser():
 
             run("onnx", "identity.onnx", _onnx_model(), "INSPECTED")
 
-            run("project", "project.zip", _project_zip(), "WARNING")
+            run("project", "project.zip", _project_zip(), "REVIEW")
             browser.close()
     finally:
         web.terminate()
