@@ -253,7 +253,10 @@ def test_project_audit_verifies_framework_training_manifest(tmp_path):
         response = conn.getresponse()
         body = response.read()
         assert response.status == 200
-        assert b'"training_provenance": {"status": "PASS"' in body
+        # The fixture intentionally has no Git revision or exported model artifact,
+        # so the provenance result should be WARNING rather than an overstated PASS.
+        assert b'"training_provenance": {"status": "WARNING"' in body
+        assert b'"fit_0_membership": "PASS"' in body
         assert b'"frameworks_recorded_in_manifest": ["scikit-learn"]' in body
         conn.close()
     finally:
