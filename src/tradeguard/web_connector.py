@@ -84,7 +84,8 @@ def make_handler(allowed_origins:set[str]):
         def do_OPTIONS(self)->None:
             if not self._request_allowed(): return
             self.send_response(204); self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers","Content-Type"); self.send_header("Access-Control-Max-Age","600")\n            if self.headers.get("Access-Control-Request-Private-Network") == "true": self.send_header("Access-Control-Allow-Private-Network","true")
+            self.send_header("Access-Control-Allow-Headers","Content-Type"); self.send_header("Access-Control-Max-Age","600")
+            if self.headers.get("Access-Control-Request-Private-Network") == "true": self.send_header("Access-Control-Allow-Private-Network","true")
             origin=self.headers.get("Origin")
             if origin: self.send_header("Access-Control-Allow-Origin",origin); self.send_header("Vary","Origin")
             self.end_headers()
