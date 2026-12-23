@@ -15,3 +15,39 @@ function renderResult(r){$("results").hidden=false;$("result-title").textContent
 function downloadReport(){if(!latestReport)return;const u=URL.createObjectURL(new Blob([JSON.stringify(latestReport,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="alpha-fusion-tools-audit-report.json";a.click();URL.revokeObjectURL(u)}
 tabs.forEach(t=>t.addEventListener("click",()=>setKind(t.dataset.kind)));$("file-input").addEventListener("change",e=>selectFile(e.target.files[0]));$("drop-zone").addEventListener("dragover",e=>{e.preventDefault();$("drop-zone").classList.add("drag")});$("drop-zone").addEventListener("dragleave",()=>$("drop-zone").classList.remove("drag"));$("drop-zone").addEventListener("drop",e=>{e.preventDefault();$("drop-zone").classList.remove("drag");selectFile(e.dataTransfer.files[0])});$("run-audit").addEventListener("click",runAudit);$("retry-connector").addEventListener("click",checkConnector);$("download-report").addEventListener("click",downloadReport);$("copy-hash").addEventListener("click",async()=>{if(latestHash)await navigator.clipboard.writeText(latestHash)});checkConnector();setInterval(checkConnector,10000);
 document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListener("click",()=>{setKind(item.dataset.openAudit);document.querySelectorAll(".nav-action").forEach(n=>n.classList.toggle("active",n===item));$("audit").scrollIntoView({behavior:"smooth",block:"start"})}));
+
+
+// Sidebar collapse/expand and persistent light/dark theme.
+(()=>{
+ const root=document.documentElement,body=document.body,sidebar=document.getElementById("app-sidebar");
+ const toggle=document.getElementById("sidebar-toggle"),themeButton=document.getElementById("theme-toggle");
+ const themeLabel=document.getElementById("theme-label"),themeIcon=document.getElementById("theme-icon");
+ const mobile=()=>window.matchMedia("(max-width:700px)").matches;
+ function setSidebar(expanded){
+   body.classList.toggle("sidebar-expanded",expanded&&mobile());
+   body.classList.toggle("sidebar-collapsed",!expanded&&!mobile());
+   toggle.setAttribute("aria-expanded",String(expanded));
+   toggle.setAttribute("aria-label",expanded?"Collapse sidebar":"Expand sidebar");
+   toggle.title=expanded?"Collapse sidebar":"Expand sidebar";
+   toggle.querySelector("span").textContent=expanded?"‹":"☰";
+ }
+ setSidebar(!mobile());
+ toggle.addEventListener("click",()=>setSidebar(mobile()?!body.classList.contains("sidebar-expanded"):body.classList.contains("sidebar-collapsed")));
+ window.addEventListener("resize",()=>setSidebar(!mobile()));
+ document.querySelectorAll(".sidebar .nav-item").forEach(item=>{
+   const label=item.textContent.trim().replace(/\s+/g," ");
+   if(label)item.title=label;
+   item.addEventListener("click",()=>{if(mobile())setSidebar(false)});
+ });
+ function setTheme(theme){
+   root.dataset.theme=theme;
+   const light=theme==="light";
+   themeLabel.textContent=light?"Dark mode":"Light mode";
+   themeIcon.textContent=light?"☾":"☼";
+   themeButton.setAttribute("aria-label",light?"Switch to dark mode":"Switch to light mode");
+   try{localStorage.setItem("alpha-fusion-theme",theme)}catch(_){}
+ }
+ let saved="dark";try{saved=localStorage.getItem("alpha-fusion-theme")||"dark"}catch(_){}
+ setTheme(saved);
+ themeButton.addEventListener("click",()=>setTheme(root.dataset.theme==="light"?"dark":"light"));
+})();
