@@ -126,6 +126,9 @@ def test_all_five_web_audits_complete_in_real_browser():
             run("dataset", "dataset.csv", dataset, "INSPECTED")
 
             run("onnx", "identity.onnx", _onnx_model(), "INSPECTED")
+            onnx_details = page.locator("#report-details").inner_text()
+            assert '"node_count": 1' in onnx_details
+            assert '"name": "x"' in onnx_details and '"name": "y"' in onnx_details
 
             run("project", "project.zip", _project_zip(), "REVIEW")
             browser.close()
