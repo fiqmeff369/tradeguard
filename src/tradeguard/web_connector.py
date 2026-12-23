@@ -140,8 +140,8 @@ def make_handler(allowed_origins:set[str]):
                         info=inspect_dataset_file(path,options=options); sample=list(islice(iter_dataset_records(path,options=options),5))
                     self._send(200,{"status":"INSPECTED","audit":"dataset-inspection","report":{
                         "format":info.format,"columns":list(info.columns),"row_count":info.row_count,"sample_records":sample,
-                        "optional_dependencies":{"parquet":"tradeguard-toolkit[arrow]","feather":"tradeguard-toolkit[arrow]",
-                            "arrow":"tradeguard-toolkit[arrow]","hdf5":"tradeguard-toolkit[hdf5]"}}}); return
+                        "optional_dependencies":{"parquet":"tradeguard[arrow]","feather":"tradeguard[arrow]",
+                            "arrow":"tradeguard[arrow]","hdf5":"tradeguard[hdf5]"}}}); return
                 if parsed.path=="/v1/inspect/onnx":
                     with tempfile.TemporaryDirectory(prefix="tradeguard-onnx-") as folder:
                         path=Path(folder)/"uploaded.onnx"; path.write_bytes(raw); info=inspect_onnx(str(path))
