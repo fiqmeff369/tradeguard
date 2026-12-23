@@ -22,6 +22,7 @@ document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListen
 (()=>{
  const root=document.documentElement,body=document.body,sidebar=document.getElementById("app-sidebar");
  const toggle=document.getElementById("sidebar-toggle"),themeButton=document.getElementById("theme-toggle");
+ const backdrop=document.getElementById("sidebar-backdrop");
  const themeLabel=document.getElementById("theme-label"),themeIcon=document.getElementById("theme-icon");
  const mobile=()=>window.matchMedia("(max-width:700px)").matches;
  function setSidebar(expanded){
@@ -30,10 +31,13 @@ document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListen
    toggle.setAttribute("aria-expanded",String(expanded));
    toggle.setAttribute("aria-label",expanded?"Collapse sidebar":"Expand sidebar");
    toggle.title=expanded?"Collapse sidebar":"Expand sidebar";
-   toggle.querySelector("span").textContent=expanded?"‹":"☰";
+   toggle.querySelector("span").textContent=expanded?"×":"☰";
+   if(backdrop)backdrop.hidden=!(expanded&&mobile());
  }
  setSidebar(!mobile());
  toggle.addEventListener("click",()=>setSidebar(mobile()?!body.classList.contains("sidebar-expanded"):body.classList.contains("sidebar-collapsed")));
+ if(backdrop)backdrop.addEventListener("click",()=>setSidebar(false));
+ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&body.classList.contains("sidebar-expanded")){setSidebar(false);toggle.focus()}});
  window.addEventListener("resize",()=>setSidebar(!mobile()));
  document.querySelectorAll(".sidebar .nav-item").forEach(item=>{
    const label=item.textContent.trim().replace(/\s+/g," ");
