@@ -6,7 +6,7 @@
 <title>Alpha Fusion Tools — Universal AI Auditor</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="./styles.css">
 </head>
 <body><div class="shell">
-<aside class="sidebar">
+<aside class="sidebar" id="app-sidebar" aria-label="Main navigation"><button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Expand sidebar" aria-expanded="true" title="Collapse sidebar"><span aria-hidden="true">☰</span></button>
 <a class="brand" href="./"><img class="brand-mark" src="./monkey-mark.svg" alt="Alpha Fusion Tools monkey logo"><span>ALPHA FUSION<small>TOOLS · UNIVERSAL AUDITOR</small></span></a>
 <div class="nav-label">WORKSPACE</div>
 <a class="nav-item active" href="#audit"><span>⌂</span> Overview</a>
@@ -24,7 +24,7 @@
 <div class="sidebar-bottom"><div class="connector-card"><div class="connector-head"><span class="pulse" id="connector-dot"></span><b id="connector-state">Checking connector</b></div><p id="connector-message">Looking for the optional local Python engine…</p><button class="button button-small button-quiet" id="retry-connector" type="button">Check connection</button></div><span class="version">ALPHA FUSION · 0.2.0</span></div>
 </aside>
 <main class="main">
-<header class="topbar"><div class="breadcrumb">Workspace <span>/</span> Quick Audit</div><a class="github-link" href="https://github.com/fiqmeff369/tradeguard" target="_blank" rel="noreferrer">Source code ↗</a></header>
+<header class="topbar"><div class="breadcrumb">Workspace <span>/</span> Quick Audit</div><div class="topbar-actions"><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch theme"><span id="theme-icon" aria-hidden="true">☼</span><span id="theme-label">Light mode</span></button><a class="github-link" href="https://github.com/fiqmeff369/tradeguard" target="_blank" rel="noreferrer">Source code ↗</a></div></header>
 <section class="hero" id="audit"><div class="eyebrow"><span class="eyebrow-line"></span> INTEGRITY · PROVENANCE · REPRODUCIBILITY</div><h1>Trust your pipeline.<br><em>Verify the evidence.</em></h1><p class="hero-copy">A universal audit workspace for machine-learning and trading-AI projects. Inspect data formats, model artifacts, project structure and training provenance without executing uploaded project code.</p><div class="hero-tags"><span>FRAMEWORK-NEUTRAL</span><span>LOCAL-FIRST</span><span>OPEN SOURCE</span></div></section>
 <section class="panel audit-panel">
 <div class="panel-heading"><div><div class="section-kicker">01 / SELECT AUDIT</div><h2>Start with an artifact</h2><p>Choose a file or project archive and the audit you want to run.</p></div><span class="local-chip">⌁ LOCAL PROCESSING</span></div>
