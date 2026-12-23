@@ -1,6 +1,6 @@
-# TradeGuard Web (Hybrid)
+# Alpha Fusion Tools Web (Hybrid)
 
-TradeGuard Web is a static browser workspace hosted on GitHub Pages and paired with
+Alpha Fusion Tools Web is a static browser workspace hosted on GitHub Pages and paired with
 an optional Python connector running on the user's own computer. GitHub Pages serves
 only HTML, CSS and JavaScript; the Python audit engine runs locally.
 
@@ -9,12 +9,12 @@ only HTML, CSS and JavaScript; the Python audit engine runs locally.
 - **OHLCV integrity:** CSV timestamps, ordering, duplicates and OHLC consistency.
 - **MTF availability:** verifies that supplied source-availability timestamps do not
   occur after each decision timestamp.
-- **Universal dataset inspector:** uses TradeGuard's registered adapters for CSV,
+- **Universal dataset inspector:** uses Alpha Fusion Tools's registered adapters for CSV,
   JSONL/NDJSON, SQLite, Parquet, Feather and Arrow IPC, and HDF5.
 - **ONNX inspection:** inspects model graph metadata through the local ONNX tools.
 - **Project and provenance audit:** accepts a ZIP of the project root, runs the
   existing project auditor, and verifies
-  `artifacts/tradeguard_training_manifest.json` when present.
+  `artifacts/alpha-fusion-tools_training_manifest.json` when present.
 
 Dataset adapter registration remains framework-neutral. SQLite is opened read-only.
 Parquet, Feather and Arrow require the `arrow` extra; HDF5 requires the `hdf5`
@@ -29,8 +29,8 @@ The web project audit verifies the recorded manifest and reports framework names
 found in its fit-operation evidence.
 
 This is an evidence-based workflow: framework calls are recorded only when the
-training code explicitly uses TradeGuard's wrappers. Static source inspection alone
-cannot prove that a training call was instrumented. TradeGuard does not run uploaded
+training code explicitly uses Alpha Fusion Tools's wrappers. Static source inspection alone
+cannot prove that a training call was instrumented. Alpha Fusion Tools does not run uploaded
 Python, notebooks, shell scripts or training jobs.
 
 
@@ -40,8 +40,8 @@ A manifest is evidence emitted by the training process, not guessed later from a
 model file. For example, a scikit-learn pipeline can record the actual fit boundary:
 
 ```python
-from tradeguard.training import TrainingRun
-from tradeguard.integrations import fit_sklearn
+from alpha-fusion-tools.training import TrainingRun
+from alpha-fusion-tools.integrations import fit_sklearn
 
 with TrainingRun(
     project_root,
@@ -73,7 +73,7 @@ framework object cannot expose exact row IDs, the manifest records that limitati
 instead of claiming row-level verification.
 
 After the training run finishes, include the project root in a ZIP archive and
-upload it in **Project & provenance**. TradeGuard checks the manifest hashes and
+upload it in **Project & provenance**. Alpha Fusion Tools checks the manifest hashes and
 recorded fit evidence; it does not repeat or execute the training run.
 
 ## Install and run the local connector
@@ -82,7 +82,7 @@ From the repository root:
 
 ```bash
 python -m pip install -e ".[web,arrow,hdf5]"
-tradeguard-web-connector
+alpha-fusion-tools-web-connector
 ```
 
 Keep the terminal open while using the website. The connector binds only to
@@ -113,7 +113,7 @@ allowlist before starting the connector.
 
 ## Security and privacy
 
-- GitHub Pages hosts only the static website; no TradeGuard cloud backend receives
+- GitHub Pages hosts only the static website; no Alpha Fusion Tools cloud backend receives
   uploaded project data.
 - Files are sent to the user's loopback connector only after the user starts an
   audit.
@@ -130,7 +130,7 @@ The workflow in `.github/workflows/pages.yml` deploys the static `web/` director
 when changes reach `main`. In repository settings, open **Settings → Pages**,
 then set **Build and deployment → Source** to **GitHub Actions**. The first
 deployment requires this one-time repository setting. After saving it, open
-**Actions → Deploy TradeGuard Web → Run workflow**, choose branch `main`, and
+**Actions → Deploy Alpha Fusion Tools Web → Run workflow**, choose branch `main`, and
 start the workflow.
 
 ## Limitations
