@@ -98,11 +98,20 @@ def test_all_five_web_audits_complete_in_real_browser():
             page.locator("#theme-toggle").click()
             assert page.locator("html").get_attribute("data-theme") == "dark"
 
-            page.set_viewport_size({"width": 390, "height": 844})
-            page.locator("#sidebar-toggle").click()
-            assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
-            page.locator("#sidebar-toggle").click()
-            assert not page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
+            for width in (320, 390, 700):
+                page.set_viewport_size({"width": width, "height": 700})
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
+                    f"Unexpected horizontal overflow at mobile width {width}px"
+                )
+                assert page.locator("main.main").evaluate("(el) => getComputedStyle(el).marginLeft") == "0px"
+                page.locator("#sidebar-toggle").click()
+                assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
+                sidebar_height = page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().height")
+                assert sidebar_height >= 699, f"Expanded mobile sidebar is only {sidebar_height}px tall"
+                page.locator("#sidebar-toggle").click()
+                assert not page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
+            page.set_viewport_size({"width": 768, "height": 900})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.set_viewport_size({"width": 1280, "height": 900})
 
             def run(kind: str, name: str, payload: bytes, expected_status: str = "PASS") -> None:
