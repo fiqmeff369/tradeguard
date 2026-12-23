@@ -89,7 +89,21 @@ def test_all_five_web_audits_complete_in_real_browser():
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
             page.goto(WEB_ORIGIN, wait_until="networkidle")
+            assert page.locator("#connector-state").inner_text() == "Connection not checked"
+            page.locator("#retry-connector").click()
             page.locator("#connector-state").filter(has_text="connected").wait_for(timeout=10000)
+
+            page.locator("#theme-toggle").click()
+            assert page.locator("html").get_attribute("data-theme") == "light"
+            page.locator("#theme-toggle").click()
+            assert page.locator("html").get_attribute("data-theme") == "dark"
+
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.locator("#sidebar-toggle").click()
+            assert page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
+            page.locator("#sidebar-toggle").click()
+            assert not page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
+            page.set_viewport_size({"width": 1280, "height": 900})
 
             def run(kind: str, name: str, payload: bytes, expected_status: str = "PASS") -> None:
                 page.locator(f'.audit-tab[data-kind="{kind}"]').click()
