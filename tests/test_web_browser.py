@@ -122,6 +122,13 @@ def test_all_five_web_audits_complete_in_real_browser():
             page.set_viewport_size({"width": 768, "height": 900})
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.set_viewport_size({"width": 1280, "height": 900})
+            page.locator("#sidebar-toggle").click()
+            page.wait_for_function("document.body.classList.contains('sidebar-collapsed')")
+            brand_mark = page.locator("#app-sidebar .brand-mark")
+            assert brand_mark.is_visible()
+            assert brand_mark.evaluate("(img) => img.complete && img.naturalWidth > 0"), "Original monkey SVG did not load"
+            assert page.locator("#app-sidebar .brand>span").is_hidden(), "Brand text must not leak into the collapsed rail"
+            page.locator("#sidebar-toggle").click()
 
             def run(kind: str, name: str, payload: bytes, expected_status: str = "PASS") -> None:
                 page.locator(f'.audit-tab[data-kind="{kind}"]').click()
