@@ -73,6 +73,24 @@ tradeguard-studio
 
 See [the desktop installation guide](docs/DESKTOP_INSTALL.md) and [the Studio guide](docs/STUDIO_GUIDE.md).
 
+## Web app — TradeGuard Web (Hybrid)
+
+A browser-based workspace is being added alongside the Python toolkit and desktop
+Studio. The static interface is designed for GitHub Pages; an optional local Python
+connector exposes selected existing audit functions without sending project files
+to a TradeGuard cloud service.
+
+The first web milestone supports CSV OHLCV integrity checks, MTF availability
+checks, browser-side SHA-256 fingerprints and ONNX graph inspection through the
+local connector. It does not yet expose every Python dataset adapter, project scan
+or framework provenance hook in the browser.
+
+See [TradeGuard Web — Hybrid Setup](docs/WEB_HYBRID.md) for the local connector,
+security model and GitHub Pages deployment instructions. The Pages workflow is
+configured to deploy after the feature is merged to `main`; enable **Settings →
+Pages → Build and deployment → GitHub Actions** in the repository if Pages has
+not been enabled before.
+
 ## Quick start
 
 ### 1. Validate OHLCV data
