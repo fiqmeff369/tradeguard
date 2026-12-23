@@ -22,6 +22,7 @@ document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListen
 (()=>{
  const root=document.documentElement,body=document.body,sidebar=document.getElementById("app-sidebar");
  const toggle=document.getElementById("sidebar-toggle"),themeButton=document.getElementById("theme-toggle");
+ const mobileToggle=document.getElementById("mobile-sidebar-toggle");
  const backdrop=document.getElementById("sidebar-backdrop");
  const themeLabel=document.getElementById("theme-label"),themeIcon=document.getElementById("theme-icon");
  const mobile=()=>window.matchMedia("(max-width:700px)").matches;
@@ -29,6 +30,7 @@ document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListen
    body.classList.toggle("sidebar-expanded",expanded&&mobile());
    body.classList.toggle("sidebar-collapsed",!expanded&&!mobile());
    toggle.setAttribute("aria-expanded",String(expanded));
+   if(mobileToggle){mobileToggle.setAttribute("aria-expanded",String(expanded&&mobile()));mobileToggle.setAttribute("aria-label",expanded&&mobile()?"Close navigation":"Open navigation");mobileToggle.querySelector("span").textContent=expanded&&mobile()?"×":"☰";}
    toggle.setAttribute("aria-label",expanded?"Collapse sidebar":"Expand sidebar");
    toggle.title=expanded?"Collapse sidebar":"Expand sidebar";
    toggle.querySelector("span").textContent=expanded?"×":"☰";
@@ -36,6 +38,7 @@ document.querySelectorAll("[data-open-audit]").forEach(item=>item.addEventListen
  }
  setSidebar(!mobile());
  toggle.addEventListener("click",()=>setSidebar(mobile()?!body.classList.contains("sidebar-expanded"):body.classList.contains("sidebar-collapsed")));
+ if(mobileToggle)mobileToggle.addEventListener("click",()=>setSidebar(!body.classList.contains("sidebar-expanded")));
  if(backdrop)backdrop.addEventListener("click",()=>setSidebar(false));
  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&body.classList.contains("sidebar-expanded")){setSidebar(false);toggle.focus()}});
  window.addEventListener("resize",()=>setSidebar(!mobile()));

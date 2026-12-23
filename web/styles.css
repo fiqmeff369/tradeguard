@@ -250,3 +250,25 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   .sidebar-collapsed .brand-mark{width:42px!important;height:42px!important}
   .sidebar-collapsed .sidebar-toggle{margin:0 auto 18px!important}
 }
+
+/* Mobile navigation follows the ChatGPT drawer pattern; keep the project's own mark unchanged. */
+.brand-mark{background:transparent!important;border:0!important;padding:0!important;object-fit:contain!important}
+.mobile-menu-toggle{display:none;border:1px solid #303030;background:#111;color:#eee;border-radius:9px;width:38px;height:38px;flex:0 0 38px;place-items:center;cursor:pointer;font-size:17px}
+@media(max-width:700px){
+ .mobile-menu-toggle{display:grid;order:-1}
+ .topbar{gap:12px;justify-content:flex-start!important}
+ .topbar-actions{margin-left:auto}
+ .sidebar{position:fixed!important;inset:0 auto 0 0!important;width:min(84vw,280px)!important;height:100vh!important;height:100dvh!important;transform:translateX(-105%);transition:transform .24s ease!important;padding:16px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;overflow-y:auto!important;overflow-x:hidden!important;z-index:60!important;background:#171717!important;border-right:1px solid #303030!important;box-shadow:12px 0 35px #0009!important}
+ .sidebar-expanded .sidebar{transform:translateX(0)!important;width:min(84vw,280px)!important}
+ .sidebar .brand{display:flex!important;order:0!important;flex:0 0 auto!important;width:100%!important;min-width:0!important;justify-content:flex-start!important;margin:0 0 18px!important;gap:11px!important}
+ .sidebar .brand-mark{display:block!important;width:40px!important;height:40px!important;min-width:40px!important;flex:0 0 40px!important}
+ .sidebar .brand>span{display:block!important;font-size:13px!important}
+ .sidebar-toggle{display:grid!important;order:-1!important;margin:0 0 18px auto!important}
+ .sidebar .nav-label{display:block!important;margin:18px 0 8px 8px!important}
+ .sidebar .nav-item{display:flex!important;width:100%!important;min-height:42px!important;height:auto!important;justify-content:flex-start!important;padding:11px!important;margin:3px 0!important;font-size:12px!important;gap:12px!important}
+ .sidebar .nav-item>span:first-child{display:inline-block!important;width:20px!important;min-width:20px!important;font-size:17px!important}
+ .sidebar-bottom{display:block!important;margin-top:auto!important;padding-top:18px!important}
+ .main{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0 16px 24px!important;min-width:0!important}
+ body.sidebar-expanded{overflow:hidden!important}
+}
+@media(min-width:701px){.mobile-menu-toggle{display:none!important}}
