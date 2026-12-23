@@ -18,6 +18,7 @@
 <button class="nav-item nav-action" data-open-audit="onnx" type="button"><span>◇</span> ONNX Inspector</button>
 <button class="nav-item nav-action" data-open-audit="project" type="button"><span>⌘</span> Project Audit</button>
 <div class="nav-label">RESOURCES</div>
+<a class="nav-item" href="./guide.html"><span>▣</span> Feature Guide</a>
 <a class="nav-item" href="#capabilities"><span>◈</span> Capabilities</a>
 <a class="nav-item" href="#privacy"><span>◉</span> Privacy & Connector</a>
 <div class="sidebar-bottom"><div class="connector-card"><div class="connector-head"><span class="pulse" id="connector-dot"></span><b id="connector-state">Checking connector</b></div><p id="connector-message">Looking for the optional local Python engine…</p><button class="button button-small button-quiet" id="retry-connector" type="button">Check connection</button></div><span class="version">ALPHA FUSION · 0.2.0</span></div>
@@ -38,7 +39,7 @@
 <div class="config-grid" id="mtf-config" hidden><label>Decision timestamp<input id="decision-col" value="decision_time"></label><label class="wide">Source availability columns<input id="source-cols" placeholder="m1_available_at,m15_available_at,h1_available_at"></label><p class="field-note wide">Use timestamps representing when each feature became observable—not candle open time unless already available then.</p></div>
 <div class="config-grid" id="dataset-config" hidden><label>SQLite table (optional)<input id="dataset-table" placeholder="Required if database has multiple tables"></label><label>HDF5 group (optional)<input id="dataset-group" value="/" placeholder="/group"></label><label>Batch size<input id="dataset-batch" type="number" min="1" max="1000000" value="8192"></label><p class="field-note wide">Parquet, Feather, Arrow and HDF5 require their optional Python dependencies. SQLite is read-only.</p></div>
 <div class="config-note" id="onnx-note" hidden>ONNX graph inspection uses the local Python connector and requires the optional ONNX dependency.</div>
-<div class="config-note" id="project-note" hidden>Upload a ZIP of the project root. TradeGuard will inspect project files and, if present, verify artifacts/tradeguard_training_manifest.json. It never executes uploaded Python, notebooks or shell scripts.</div>
+<div class="config-note" id="project-note" hidden>Upload a ZIP of the project root. The auditor inspects project files and, if present, verifies the training manifest. It never executes uploaded Python, notebooks or shell scripts.</div>
 <div class="action-row"><button class="button button-primary" id="run-audit" type="button" disabled>Run audit →</button><span class="action-hint" id="action-hint">Connect the local engine to run Python-backed audits.</span></div>
 </section>
 <section class="panel results-panel" id="results" hidden><div class="panel-heading"><div><div class="section-kicker">02 / AUDIT RESULT</div><h2 id="result-title">Audit report</h2><p id="result-subtitle"></p></div><span class="result-status" id="result-status">—</span></div><div class="metric-grid" id="result-metrics"></div><div class="report-details" id="report-details"></div><div class="result-actions"><button class="button button-secondary" id="download-report" type="button">↓ Download JSON report</button><button class="button button-quiet" id="copy-hash" type="button">Copy SHA-256</button></div></section>
