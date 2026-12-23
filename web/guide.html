@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000"><meta name="description" content="How to use Alpha Fusion Tools universal machine-learning and trading-AI audit features."><title>Feature Guide — Alpha Fusion Tools</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="./styles.css"></head>
 <body><div class="shell">
-<aside class="sidebar">
+<aside class="sidebar" id="app-sidebar" aria-label="Main navigation"><button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Expand sidebar" aria-expanded="false" title="Expand sidebar"><span aria-hidden="true">☰</span></button>
 <a class="brand" href="./"><img class="brand-mark" src="./monkey-mark.svg" alt="Alpha Fusion Tools monkey logo"><span>ALPHA FUSION<small>TOOLS · UNIVERSAL AUDITOR</small></span></a>
 <div class="nav-label">WORKSPACE</div><a class="nav-item" href="./index.html#audit"><span>⌂</span> Overview</a>
 <div class="nav-label">DATA AUDIT</div><a class="nav-item" href="./index.html#audit"><span>▤</span> OHLCV Integrity</a><a class="nav-item" href="./index.html#audit"><span>⌁</span> MTF Availability</a><a class="nav-item" href="./index.html#audit"><span>▦</span> Dataset Inspector</a>
@@ -10,7 +10,7 @@
 <div class="sidebar-bottom"><div class="connector-card"><div class="connector-head"><span class="pulse online"></span><b>Documentation</b></div><p>Learn what each audit checks, how to run it and how to interpret its evidence.</p><a class="button button-small button-quiet" href="./index.html">Open workspace →</a></div><span class="version">ALPHA FUSION TOOLS · GUIDE</span></div>
 </aside>
 <main class="main guide-main">
-<header class="topbar"><div class="breadcrumb">Resources <span>/</span> Feature Guide</div><a class="github-link" href="./index.html">← Back to workspace</a></header>
+<header class="topbar"><div class="breadcrumb">Resources <span>/</span> Feature Guide</div><div class="topbar-actions"><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch theme"><span id="theme-icon" aria-hidden="true">☼</span><span id="theme-label">Light mode</span></button><a class="github-link" href="./index.html">← Back to workspace</a></div></header>
 <section class="guide-hero"><div class="eyebrow"><span class="eyebrow-line"></span> DOCUMENTATION · HOW TO USE</div><h1>Understand every check.<br><em>Audit with confidence.</em></h1><p class="hero-copy">This guide explains what each Alpha Fusion Tools feature does, what you need to provide, how to run it, and what its results can—and cannot—prove.</p>
 <nav class="guide-index"><a href="#start">Getting started</a><a href="#ohlcv">OHLCV integrity</a><a href="#mtf">MTF availability</a><a href="#dataset">Dataset inspector</a><a href="#onnx">ONNX inspector</a><a href="#project">Project audit</a><a href="#results">Reading reports</a><a href="#privacy">Privacy & limits</a></nav></section>
 <div class="guide-grid">
@@ -24,4 +24,37 @@
 <article class="guide-card" id="privacy"><div class="guide-tag">07 / SECURITY & SCOPE</div><h2>Privacy, safety and boundaries</h2><ul><li>Static web files are hosted on GitHub Pages.</li><li>Selected files are sent from the browser to the local connector on your own machine.</li><li>The connector is designed to bind to loopback and validate browser origin and Host headers.</li><li>SQLite is inspected read-only; ZIP extraction is guarded against traversal and unsafe entries.</li><li>Uploaded project code is never executed by the audit process.</li></ul><h3>What Alpha Fusion Tools does not guarantee</h3><p>A PASS does not guarantee the dataset is economically meaningful, the labels are correct, the model generalizes, the backtest is realistic, the ONNX output matches its source model, or a trading system will be profitable. Review the exact checks, limitations and evidence in every report.</p></article>
 </div>
 <footer><span>ALPHA FUSION TOOLS · FEATURE GUIDE</span><span>Universal ML & Trading AI auditing · Open source</span></footer>
-</main></div></body></html>
+</main></div><script>
+(()=>{
+ const root=document.documentElement,body=document.body;
+ const toggle=document.getElementById("sidebar-toggle"),themeButton=document.getElementById("theme-toggle");
+ const themeLabel=document.getElementById("theme-label"),themeIcon=document.getElementById("theme-icon");
+ const mobile=()=>window.matchMedia("(max-width:700px)").matches;
+ function setSidebar(expanded){
+   body.classList.toggle("sidebar-expanded",expanded&&mobile());
+   body.classList.toggle("sidebar-collapsed",!expanded&&!mobile());
+   toggle.setAttribute("aria-expanded",String(expanded));
+   toggle.setAttribute("aria-label",expanded?"Collapse sidebar":"Expand sidebar");
+   toggle.title=expanded?"Collapse sidebar":"Expand sidebar";
+   toggle.querySelector("span").textContent=expanded?"‹":"☰";
+ }
+ setSidebar(!mobile());
+ toggle.addEventListener("click",()=>setSidebar(mobile()?!body.classList.contains("sidebar-expanded"):body.classList.contains("sidebar-collapsed")));
+ window.addEventListener("resize",()=>setSidebar(!mobile()));
+ document.querySelectorAll(".sidebar .nav-item").forEach(item=>{
+   item.title=item.textContent.trim().replace(/\\s+/g," ");
+   item.addEventListener("click",()=>{if(mobile())setSidebar(false)});
+ });
+ function setTheme(theme){
+   root.dataset.theme=theme;
+   const light=theme==="light";
+   themeLabel.textContent=light?"Dark mode":"Light mode";
+   themeIcon.textContent=light?"☾":"☼";
+   themeButton.setAttribute("aria-label",light?"Switch to dark mode":"Switch to light mode");
+   try{localStorage.setItem("alpha-fusion-theme",theme)}catch(_){}
+ }
+ let saved="dark";try{saved=localStorage.getItem("alpha-fusion-theme")||"dark"}catch(_){}
+ setTheme(saved);
+ themeButton.addEventListener("click",()=>setTheme(root.dataset.theme==="light"?"dark":"light"));
+})();
+</script></body></html>
