@@ -91,3 +91,115 @@ def test_unsupported_endpoint_is_rejected():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_dataset_inspector_supports_jsonl_adapter():
+    server = _server()
+    try:
+        payload = b'{"sample_id":"a","value":1}\\n{"sample_id":"b","value":2}\\n'
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request(
+            "POST",
+            "/v1/inspect/dataset?filename=records.jsonl",
+            body=payload,
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(payload))},
+        )
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert b'"format": "jsonl"' in body
+        assert b'"row_count": 2' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_dataset_inspector_reports_supported_adapters():
+    server = _server()
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/health")
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        for extension in (b".csv", b".jsonl", b".sqlite", b".parquet", b".h5"):
+            assert extension in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_project_archive_rejects_path_traversal():
+    import io
+    import zipfile
+
+    server = _server()
+    try:
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("../outside.txt", "must not escape")
+        payload = archive_bytes.getvalue()
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request(
+            "POST",
+            "/v1/audit/project",
+            body=payload,
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(payload))},
+        )
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 400
+        assert b"Unsafe archive path" in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_project_archive_returns_manifest_not_verifiable_when_absent():
+    import io
+    import zipfile
+
+    server = _server()
+    try:
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w") as archive:
+            archive.writestr(
+                "demo/data.csv",
+                "time,open,high,low,close,volume\\n"
+                "2026-01-01T00:00:00Z,1,2,0.5,1.5,10\\n"
+                "2026-01-01T00:01:00Z,1.5,2,1,1.7,11\\n",
+            )
+        payload = archive_bytes.getvalue()
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request(
+            "POST",
+            "/v1/audit/project",
+            body=payload,
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(payload))},
+        )
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert b'"training_provenance"' in body
+        assert b'"NOT_VERIFIABLE"' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_non_loopback_host_header_is_rejected():
+    server = _server()
+    try:
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/health", headers={"Host": "attacker.example"})
+        response = conn.getresponse()
+        assert response.status == 403
+        response.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
