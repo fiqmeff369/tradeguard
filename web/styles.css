@@ -307,3 +307,41 @@ html[data-theme="light"] .sidebar-expanded .sidebar{background:#fff}
   }
   body.sidebar-expanded #app-sidebar #sidebar-toggle{order:1!important;flex:0 0 38px!important;}
 }
+
+
+/* Stable drawer header: reserve a real header row for the brand; pin close control separately. */
+@media(max-width:700px){
+  body.sidebar-expanded #app-sidebar{
+    padding-top:16px!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand{
+    position:relative!important;inset:auto!important;order:-2!important;
+    display:flex!important;align-self:stretch!important;
+    width:auto!important;max-width:calc(100% - 48px)!important;
+    min-height:46px!important;height:auto!important;
+    margin:0 48px 22px 0!important;padding:0!important;
+    flex:0 0 auto!important;overflow:visible!important;
+    visibility:visible!important;opacity:1!important;
+    z-index:2!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand .brand-mark{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    width:42px!important;height:42px!important;min-width:42px!important;
+    flex:0 0 42px!important;object-fit:contain!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand>span{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    min-width:0!important;flex:1 1 auto!important;
+    color:#f5f5f5!important;font-size:13px!important;
+    line-height:1.35!important;white-space:normal!important;
+  }
+  body.sidebar-expanded #app-sidebar .brand>span small{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    color:#9a9a9a!important;font-size:9px!important;
+  }
+  body.sidebar-expanded #app-sidebar #sidebar-toggle{
+    position:absolute!important;top:16px!important;right:16px!important;
+    order:0!important;margin:0!important;z-index:3!important;
+    display:grid!important;visibility:visible!important;opacity:1!important;
+  }
+}
