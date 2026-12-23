@@ -33,6 +33,49 @@ training code explicitly uses TradeGuard's wrappers. Static source inspection al
 cannot prove that a training call was instrumented. TradeGuard does not run uploaded
 Python, notebooks, shell scripts or training jobs.
 
+
+## Instrument a training pipeline
+
+A manifest is evidence emitted by the training process, not guessed later from a
+model file. For example, a scikit-learn pipeline can record the actual fit boundary:
+
+```python
+from tradeguard.training import TrainingRun
+from tradeguard.integrations import fit_sklearn
+
+with TrainingRun(
+    project_root,
+    framework="scikit-learn",
+    config={"random_state": 42},
+) as run:
+    dataset_id = run.register_dataset("data/train.csv")
+    run.record_split(dataset_id, "train", train_sample_ids)
+
+    fit_sklearn(
+        run,
+        estimator,
+        X_train,
+        y_train,
+        dataset_id=dataset_id,
+        train_row_ids=train_sample_ids,
+    )
+
+    # Save the fitted model before recording its artifact.
+    joblib.dump(estimator, project_root / "artifacts/model.joblib")
+    run.record_model_artifact("artifacts/model.joblib", framework="scikit-learn")
+```
+
+For other ecosystems, use the corresponding explicit wrappers:
+`run_pytorch_training`, `fit_keras`, `fit_lightning`, `train_xgboost`,
+`train_lightgbm`, `fit_catboost` or `train_huggingface`. Register the source
+dataset and exact training sample IDs when those identities are available. If a
+framework object cannot expose exact row IDs, the manifest records that limitation
+instead of claiming row-level verification.
+
+After the training run finishes, include the project root in a ZIP archive and
+upload it in **Project & provenance**. TradeGuard checks the manifest hashes and
+recorded fit evidence; it does not repeat or execute the training run.
+
 ## Install and run the local connector
 
 From the repository root:
