@@ -65,7 +65,7 @@ python -m pip install -e ".[web,arrow,hdf5]"</code></pre><p>This installs the Tr
  toggle.addEventListener("click",()=>setSidebar(mobile()?!body.classList.contains("sidebar-expanded"):body.classList.contains("sidebar-collapsed")));
  window.addEventListener("resize",()=>setSidebar(!mobile()));
  document.querySelectorAll(".sidebar .nav-item").forEach(item=>{
-   item.title=item.textContent.trim().replace(/\\s+/g," ");
+   item.title=item.textContent.trim().replace(/\s+/g," ");
    item.addEventListener("click",()=>{if(mobile())setSidebar(false)});
  });
  function setTheme(theme){
