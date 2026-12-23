@@ -3,7 +3,8 @@ from __future__ import annotations
 import argparse, json, os, stat, tempfile, zipfile
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BytesIO\nfrom itertools import islice
+from io import BytesIO
+from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlparse
