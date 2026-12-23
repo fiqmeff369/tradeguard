@@ -1,74 +1,97 @@
 # TradeGuard Web (Hybrid)
 
-TradeGuard Web is a static browser interface hosted on GitHub Pages, paired with an
-optional Python connector that runs on the user's own computer. GitHub Pages serves
-only HTML, CSS and JavaScript; it does not execute the Python audit engine.
+TradeGuard Web is a static browser workspace hosted on GitHub Pages and paired with
+an optional Python connector running on the user's own computer. GitHub Pages serves
+only HTML, CSS and JavaScript; the Python audit engine runs locally.
 
-## Architecture and privacy
+## What the web workspace exposes
 
-- The static website is hosted from the repository's `web/` directory.
-- SHA-256 file fingerprinting is performed in the browser using Web Crypto.
-- When the user explicitly starts an audit, the selected file is sent to
-  `http://127.0.0.1:8765`, the loopback-only connector on that same computer.
-- The connector exposes a small allowlisted API for CSV OHLCV checks, MTF
-  availability checks and ONNX graph inspection.
-- Uploaded Python source and notebooks are never executed.
-- No dataset, model or audit file is uploaded to a TradeGuard cloud service.
+- **OHLCV integrity:** CSV timestamps, ordering, duplicates and OHLC consistency.
+- **MTF availability:** verifies that supplied source-availability timestamps do not
+  occur after each decision timestamp.
+- **Universal dataset inspector:** uses TradeGuard's registered adapters for CSV,
+  JSONL/NDJSON, SQLite, Parquet, Feather and Arrow IPC, and HDF5.
+- **ONNX inspection:** inspects model graph metadata through the local ONNX tools.
+- **Project and provenance audit:** accepts a ZIP of the project root, runs the
+  existing project auditor, and verifies
+  `artifacts/tradeguard_training_manifest.json` when present.
 
-The current web preview exposes CSV OHLCV and MTF checks plus ONNX inspection.
-The full Python toolkit retains its broader format and framework integrations;
-those are not all surfaced in this first web milestone.
+Dataset adapter registration remains framework-neutral. SQLite is opened read-only.
+Parquet, Feather and Arrow require the `arrow` extra; HDF5 requires the `hdf5`
+extra; ONNX inspection requires the `web` extra.
 
-## Run the local connector
+## Framework provenance
+
+The generic TrainingRun manifest is not tied to one ML framework. Existing
+instrumentation adapters can record actual calls for PyTorch, TensorFlow/Keras,
+scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and Hugging Face Trainer.
+The web project audit verifies the recorded manifest and reports framework names
+found in its fit-operation evidence.
+
+This is an evidence-based workflow: framework calls are recorded only when the
+training code explicitly uses TradeGuard's wrappers. Static source inspection alone
+cannot prove that a training call was instrumented. TradeGuard does not run uploaded
+Python, notebooks, shell scripts or training jobs.
+
+## Install and run the local connector
 
 From the repository root:
 
 ```bash
-python -m pip install -e .
+python -m pip install -e ".[web,arrow,hdf5]"
 tradeguard-web-connector
 ```
 
-Keep the terminal open while using the website. By default the connector listens
-only on `127.0.0.1:8765`. Do not bind it to a public network interface.
+Keep the terminal open while using the website. The connector binds only to
+`127.0.0.1:8765`. Do not expose it on a public network interface.
 
-For local frontend development, serve the `web/` directory from a local HTTP
-server, for example:
+For local frontend development:
 
 ```bash
 python -m http.server 5500 --directory web
 ```
 
-Then open `http://127.0.0.1:5500`. This development origin is allowed by default.
-For a different trusted website origin, set `TRADEGUARD_WEB_ORIGINS` to a
-comma-separated allowlist before starting the connector.
+Open `http://127.0.0.1:5500`. This development origin is allowed by default.
+The production browser origin is `https://fiqmeff369.github.io`. For a different
+trusted website origin, set `TRADEGUARD_WEB_ORIGINS` to an explicit comma-separated
+allowlist before starting the connector.
 
-## Supported web endpoints
+## API endpoints
 
-- `GET /health` — connector status and capabilities.
-- `POST /v1/audit/ohlcv` — raw CSV body, `Content-Type: text/csv`.
-- `POST /v1/audit/mtf` — raw CSV body, `Content-Type: text/csv`.
-- `POST /v1/inspect/onnx` — ONNX bytes, `Content-Type: application/octet-stream`;
-  requires `pip install -e ".[onnx]"`.
+- `GET /health` — connector version, capabilities and supported extensions.
+- `POST /v1/audit/ohlcv` — CSV OHLCV audit.
+- `POST /v1/audit/mtf` — CSV point-in-time availability audit.
+- `POST /v1/inspect/dataset?filename=...` — raw dataset bytes; extension selects
+  the adapter. Optional `table`, `group` and `batch_size` parameters configure
+  SQLite/HDF5 and batched readers.
+- `POST /v1/inspect/onnx` — ONNX bytes.
+- `POST /v1/audit/project` — ZIP archive of a project root; runs project checks and
+  the training-manifest audit if a manifest exists.
 
-The connector enforces upload-size limits, checks browser origins, binds to loopback,
-and does not log request bodies. The browser UI currently targets
-`https://fiqmeff369.github.io`; if the repository uses a custom Pages domain,
-add that exact origin to `TRADEGUARD_WEB_ORIGINS`.
+## Security and privacy
+
+- GitHub Pages hosts only the static website; no TradeGuard cloud backend receives
+  uploaded project data.
+- Files are sent to the user's loopback connector only after the user starts an
+  audit.
+- The connector rejects non-loopback Host headers and unapproved browser origins.
+- Upload sizes, ZIP entry count, total expanded size, compression ratios, path
+  traversal and symbolic links are checked.
+- SQLite is read-only. Uploaded project code is never executed.
+- Reports may contain project-relative filenames, audit findings and manifest
+  metadata. Review reports before sharing them.
 
 ## GitHub Pages deployment
 
 The workflow in `.github/workflows/pages.yml` deploys the static `web/` directory
 when changes reach `main`. In repository settings, set **Pages → Build and
 deployment → Source** to **GitHub Actions**. The first deployment may require
-enabling Pages for the repository. The workflow must run on `main`; feature-branch
-previews do not publish the production site.
+enabling Pages for the repository.
 
-## Current limitations
+## Limitations
 
-- The connector is a local companion process; it is not a hosted backend.
-- Browser-side checks are currently limited to file metadata and SHA-256.
-- Framework training provenance, Python project scans and additional dataset
-  formats remain available through the Python toolkit and are planned for later
-  web/connector integration.
-- A clean report means only that the selected checks passed with the supplied
-  evidence. It is not proof of no leakage, model correctness, or profitability.
+- Project uploads are ZIP archives; direct folder upload is not supported yet.
+- A training manifest can verify only evidence that was actually recorded. Missing
+  or uninstrumented evidence is not treated as PASS.
+- Optional format adapters require their corresponding dependencies.
+- A clean report is not proof of zero leakage, model correctness or profitability.
