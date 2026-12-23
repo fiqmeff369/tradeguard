@@ -112,6 +112,9 @@ def test_all_five_web_audits_complete_in_real_browser():
                 sidebar_height = page.locator("#app-sidebar").evaluate("(el) => el.getBoundingClientRect().height")
                 assert sidebar_height >= 699, f"Expanded mobile sidebar is only {sidebar_height}px tall"
                 assert page.locator("#app-sidebar .brand-mark").is_visible()
+                brand_name = page.locator("#app-sidebar .brand>span")
+                assert brand_name.is_visible(), "Alpha Fusion wordmark must be visible in the open drawer"
+                assert "ALPHA FUSION" in brand_name.inner_text()
                 assert page.locator("#sidebar-backdrop").is_visible()
                 page.locator("#sidebar-toggle").click()
                 assert not page.locator("body").evaluate("(el) => el.classList.contains('sidebar-expanded')")
