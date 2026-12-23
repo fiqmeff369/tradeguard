@@ -11,7 +11,7 @@ def main() -> None:
     except ImportError as exc:
         raise SystemExit(
             "Install the GUI dependencies with: "
-            "pip install 'tradeguard-toolkit[studio]'"
+            "pip install 'tradeguard[studio]'"
         ) from exc
 
     script = Path(__file__).with_name("studio.py")
