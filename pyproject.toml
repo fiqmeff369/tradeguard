@@ -34,6 +34,7 @@ tensorflow = ["tensorflow>=2.13"]
 xgboost = ["xgboost>=2.0"]
 arrow = ["pyarrow>=14.0"]
 hdf5 = ["h5py>=3.9"]
+web = ["onnx>=1.14", "onnxruntime>=1.16"]
 lightgbm = ["lightgbm>=4.0"]
 catboost = ["catboost>=1.2"]
 lightning = ["lightning>=2.0"]
@@ -44,6 +45,7 @@ all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "str
 tradeguard = "tradeguard.cli:main"
 tradeguard-studio = "tradeguard.launcher:main"
 tradeguard-desktop = "tradeguard.desktop:main"
+tradeguard-web-connector = "tradeguard.web_connector:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

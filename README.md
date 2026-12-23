@@ -73,6 +73,24 @@ tradeguard-studio
 
 See [the desktop installation guide](docs/DESKTOP_INSTALL.md) and [the Studio guide](docs/STUDIO_GUIDE.md).
 
+## Web app — TradeGuard Web (Hybrid)
+
+TradeGuard Web provides a GitHub Pages interface backed by an optional loopback-only
+Python connector. The browser exposes CSV OHLCV/MTF checks, generic dataset inspection
+(CSV, JSONL, SQLite, Parquet, Feather, Arrow and HDF5), ONNX inspection, and ZIP-based
+project audits with training-manifest verification.
+
+The Python engine retains framework-neutral training provenance adapters for
+PyTorch, TensorFlow/Keras, scikit-learn, XGBoost, LightGBM, CatBoost, Lightning and
+Hugging Face Trainer. These adapters record actual training calls only when a
+pipeline explicitly uses TradeGuard's wrappers; the web audit verifies that evidence
+and does not execute uploaded code.
+
+See [TradeGuard Web — Hybrid Setup](docs/WEB_HYBRID.md) for installation, optional
+dependencies, privacy/security boundaries and GitHub Pages deployment instructions.
+Enable **Settings → Pages → Build and deployment → GitHub Actions** if Pages has
+not been enabled for the repository.
+
 ## Quick start
 
 ### 1. Validate OHLCV data
