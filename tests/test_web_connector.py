@@ -96,7 +96,7 @@ def test_unsupported_endpoint_is_rejected():
 def test_dataset_inspector_supports_jsonl_adapter():
     server = _server()
     try:
-        payload = b'{"sample_id":"a","value":1}\\n{"sample_id":"b","value":2}\\n'
+        payload = b'{"sample_id":"a","value":1}\n{"sample_id":"b","value":2}\n'
         conn = HTTPConnection("127.0.0.1", server.server_port)
         conn.request(
             "POST",
