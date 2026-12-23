@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b12">
+  <meta name="description" content="TradeGuard — universal integrity, provenance and deployment auditing for machine learning systems.">
+  <title>TradeGuard — Universal ML Auditor</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="./"><span class="brand-mark">T</span><span>TRADEGUARD<small>UNIVERSAL ML AUDITOR</small></span></a>
+      <div class="nav-label">WORKSPACE</div>
+      <a class="nav-item active" href="#audit"><span>◈</span> Quick Audit</a>
+      <a class="nav-item" href="#capabilities"><span>⌘</span> Capabilities</a>
+      <a class="nav-item" href="#privacy"><span>◇</span> Privacy & Connector</a>
+      <div class="sidebar-bottom">
+        <div class="connector-card">
+          <div class="connector-head"><span class="pulse" id="connector-dot"></span><b id="connector-state">Checking connector</b></div>
+          <p id="connector-message">Looking for the optional local Python engine…</p>
+          <button class="button button-small button-quiet" id="retry-connector" type="button">Check connection</button>
+        </div>
+        <span class="version">WEB PREVIEW · 0.1.0</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> Quick Audit</div><a class="github-link" href="https://github.com/fiqmeff369/tradeguard" target="_blank" rel="noreferrer">GitHub repository ↗</a></header>
+      <section class="hero" id="audit">
+        <div class="eyebrow"><span class="eyebrow-line"></span> INTEGRITY · PROVENANCE · REPRODUCIBILITY</div>
+        <h1>Trust your pipeline.<br><em>Verify the evidence.</em></h1>
+        <p class="hero-copy">A universal audit workspace for machine-learning and trading-AI projects. Inspect data integrity and point-in-time assumptions without executing uploaded project code.</p>
+        <div class="hero-tags"><span>FRAMEWORK-NEUTRAL</span><span>LOCAL-FIRST</span><span>OPEN SOURCE</span></div>
+      </section>
+
+      <section class="panel audit-panel">
+        <div class="panel-heading"><div><div class="section-kicker">01 / SELECT AUDIT</div><h2>Start with an artifact</h2><p>Choose a supported file and the audit you want to run.</p></div><span class="local-chip">⌁ LOCAL PROCESSING</span></div>
+        <div class="audit-tabs" role="tablist" aria-label="Audit type">
+          <button class="audit-tab selected" data-kind="ohlcv" type="button">OHLCV integrity</button>
+          <button class="audit-tab" data-kind="mtf" type="button">MTF availability</button>
+          <button class="audit-tab" data-kind="onnx" type="button">ONNX inspection</button>
+        </div>
+        <div class="upload-zone" id="drop-zone">
+          <input id="file-input" type="file" accept=".csv,text/csv">
+          <div class="upload-icon">↑</div>
+          <strong>Drop a CSV file here</strong>
+          <span>or <label for="file-input" class="browse-link">browse files</label></span>
+          <small id="file-hint">CSV · Maximum 50 MB · File stays on your computer</small>
+        </div>
+        <div class="file-summary" id="file-summary" hidden></div>
+
+        <div class="config-grid" id="ohlcv-config">
+          <label>Timestamp column<input id="timestamp-col" value="time"></label>
+          <label>Open column<input id="open-col" value="open"></label>
+          <label>High column<input id="high-col" value="high"></label>
+          <label>Low column<input id="low-col" value="low"></label>
+          <label>Close column<input id="close-col" value="close"></label>
+          <label>Volume column<input id="volume-col" value="volume" placeholder="Leave blank if absent"></label>
+          <label class="wide">Expected interval (optional)<input id="interval" placeholder="e.g. 1min, 5min, 1h"></label>
+        </div>
+        <div class="config-grid" id="mtf-config" hidden>
+          <label>Decision timestamp<input id="decision-col" value="decision_time"></label>
+          <label class="wide">Source availability columns<input id="source-cols" placeholder="m1_available_at,m15_available_at,h1_available_at"></label>
+          <p class="field-note wide">Use timestamps that represent when each feature became observable—not candle opening time unless the feature was already available then.</p>
+        </div>
+        <div class="config-note" id="onnx-note" hidden>ONNX inspection uses the local Python connector and requires the optional ONNX dependency. Select an .onnx file instead.</div>
+        <div class="action-row"><button class="button button-primary" id="run-audit" type="button" disabled>Run audit <span>→</span></button><span class="action-hint" id="action-hint">Connect the local engine to run a Python-backed audit.</span></div>
+      </section>
+
+      <section class="panel results-panel" id="results" hidden>
+        <div class="panel-heading"><div><div class="section-kicker">02 / AUDIT RESULT</div><h2 id="result-title">Audit report</h2><p id="result-subtitle"></p></div><span class="result-status" id="result-status">—</span></div>
+        <div class="metric-grid" id="result-metrics"></div>
+        <div class="report-details" id="report-details"></div>
+        <div class="result-actions"><button class="button button-secondary" id="download-report" type="button">↓ Download JSON report</button><button class="button button-quiet" id="copy-hash" type="button">Copy SHA-256</button></div>
+      </section>
+
+      <section class="capabilities" id="capabilities">
+        <div class="section-kicker">03 / AUDIT SCOPE</div><h2>One auditor. Multiple ecosystems.</h2>
+        <div class="capability-grid">
+          <article class="capability"><span class="cap-icon">⌁</span><h3>Dataset integrity</h3><p>Validate timestamps, OHLC relationships, duplicates, ordering and point-in-time feature availability.</p><small>CSV · JSONL · SQLITE · PARQUET · HDF5*</small></article>
+          <article class="capability"><span class="cap-icon">▦</span><h3>Model artifacts</h3><p>Inspect model signatures and deployment metadata. ONNX graph inspection is available through the local connector.</p><small>ONNX · MORE ADAPTERS PLANNED</small></article>
+          <article class="capability"><span class="cap-icon">⌘</span><h3>Training provenance</h3><p>Trace dataset identity, split sample IDs, preprocessing fit inputs, run configuration and artifact hashes.</p><small>PYTORCH · TENSORFLOW · SKLEARN · OTHERS</small></article>
+        </div>
+        <p class="footnote">*Dataset formats and framework adapters are supported by the Python toolkit where applicable; this web preview currently exposes CSV audits and ONNX inspection through the connector.</p>
+      </section>
+
+      <section class="privacy-strip" id="privacy"><div class="privacy-icon">◇</div><div><h3>Your files stay yours.</h3><p>GitHub Pages hosts only the website. When you run an audit, the selected file is sent to the connector on your own computer—not to a TradeGuard cloud server. The connector binds to loopback and never runs uploaded project code.</p></div></section>
+      <footer><span>TRADEGUARD · OPEN-SOURCE AUDIT TOOLKIT</span><span>Audit evidence is not a guarantee of model correctness or profitability.</span></footer>
+    </main>
+  </div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
