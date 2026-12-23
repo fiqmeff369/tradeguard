@@ -203,3 +203,59 @@ def test_non_loopback_host_header_is_rejected():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_project_audit_verifies_framework_training_manifest(tmp_path):
+    import io
+    import zipfile
+
+    from tradeguard.integrations import fit_sklearn
+    from tradeguard.training import TrainingRun
+
+    class Estimator:
+        def fit(self, X, y=None, **kwargs):
+            return self
+
+    project = tmp_path / "demo"
+    project.mkdir()
+    (project / "training.csv").write_text(
+        "sample_id,value\\na,1\\nb,2\\n",
+        encoding="utf-8",
+    )
+    with TrainingRun(project, framework="scikit-learn") as run:
+        dataset_id = run.register_dataset("training.csv")
+        run.record_split(dataset_id, "train", ["a", "b"])
+        fit_sklearn(
+            run,
+            Estimator(),
+            [[1.0], [2.0]],
+            [0, 1],
+            dataset_id=dataset_id,
+            train_row_ids=["a", "b"],
+        )
+
+    archive_bytes = io.BytesIO()
+    with zipfile.ZipFile(archive_bytes, "w") as archive:
+        for path in project.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(tmp_path))
+
+    server = _server()
+    try:
+        payload = archive_bytes.getvalue()
+        conn = HTTPConnection("127.0.0.1", server.server_port)
+        conn.request(
+            "POST",
+            "/v1/audit/project",
+            body=payload,
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(len(payload))},
+        )
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200
+        assert b'"training_provenance": {"status": "PASS"' in body
+        assert b'"frameworks_recorded_in_manifest": ["scikit-learn"]' in body
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
