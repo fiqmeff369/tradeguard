@@ -12,7 +12,7 @@
 :root{--accent:#8be0bd;--accent2:#b8f3d8}
 body{font-family:'Noto Sans',Arial,sans-serif}
 .brand,.panel h2,.capabilities h2,h1,.capability h3,.privacy-strip h3{font-family:'Noto Sans',Arial,sans-serif}
-.brand-mark{width:38px;height:38px;border-radius:11px;background:#f1f5f9;color:#090d13;font-size:22px}
+.brand-mark{width:38px;height:38px;flex:none;border-radius:11px;background:transparent;object-fit:contain}
 .nav-label{margin:27px 0 9px 9px}
 .nav-item{width:100%;border:0;background:transparent;text-align:left;font-family:'Noto Sans',Arial,sans-serif;font-size:12px;cursor:pointer}
 .nav-item:hover,.nav-action.active{background:#17242b;color:var(--accent)}
