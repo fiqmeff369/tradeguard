@@ -60,7 +60,7 @@ After the Windows desktop build completes, the installer is available as the `Tr
 
 The installer bundles the Python runtime and application dependencies. End users will not need to install Python, use pip, open Command Prompt, or start a browser server. The build pipeline is in [desktop-build.yml](.github/workflows/desktop-build.yml); the installer is not considered released until an actual Windows build has completed and the installer is attached to a GitHub Release.
 
-The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across market data, Python modules, Jupyter notebooks, ONNX models and optional audit configuration. CSV OHLCV, MTF and row-level temporal checks are processed in bounded chunks. Python and notebook code are parsed, never executed. Row-level audit uses the configured split column and a temporary disk-backed index for exact row-ID and timestamp-overlap checks. Reports include a run ID, timestamps, runtime versions, audit settings and per-check source evidence. Files remain local and are not uploaded to a TradeGuard server.
+The native desktop app opens with **Quick Audit**: choose one project folder and run supported checks across market data, Python modules, Jupyter notebooks, ONNX models and optional audit configuration. CSV OHLCV, MTF and row-level temporal checks are processed in bounded chunks. Python and notebook code are parsed, never executed. Row-level audit uses the configured split column and a temporary disk-backed index for exact row-ID and timestamp-overlap checks. Reports include a run ID, timestamps, runtime versions, audit settings and per-check source evidence. Files remain local and are not uploaded to an Alpha Fusion Tools cloud server.
 
 ### Developer options
 
@@ -200,7 +200,7 @@ The auditor reads the configured CSV in chunks and checks actual rows, not just 
 
 You can provide a fixed `label_horizon_minutes` instead of `label_horizon_minutes_column`. When both an actual `label_end_time_column` and a horizon are present, TradeGuard compares them using `label_horizon_tolerance_seconds` (default 1 second). The purge gap is measured from the previous partition's latest label end when available, otherwise from its latest decision timestamp. Embargo is measured from the previous partition's latest decision timestamp and applies only to names in `embargo_after_splits`.
 
-Use actual availability/decision timestamps and stable sample IDs from the dataset that the training pipeline really consumes. Without label metadata or row IDs, the corresponding checks remain NOT RUN; TradeGuard does not silently assume those checks passed. This audit still cannot prove that a training script used exactly this configured CSV or that model.fit received exactly the intended rows.
+Use actual availability/decision timestamps and stable sample IDs from the dataset that the training pipeline really consumes. Without label metadata or row IDs, the corresponding checks remain NOT RUN; Alpha Fusion Tools does not silently assume those checks passed. This audit still cannot prove that a training script used exactly this configured CSV or that model.fit received exactly the intended rows.
 
 ### 5. Inspect ONNX and compare outputs
 
@@ -224,7 +224,7 @@ report = compare_outputs(reference_outputs, onnx_outputs, atol=1e-5, rtol=1e-4)
 print(report.to_dict())
 ```
 
-The example input/output names and shapes are illustrative; inspect your own model and use its exact signature. TradeGuard does not guess feature order, scaling, candle shifts, or sequence construction.
+The example input/output names and shapes are illustrative; inspect your own model and use its exact signature. Alpha Fusion Tools does not guess feature order, scaling, candle shifts, or sequence construction.
 
 ### 6. Estimate execution costs
 
@@ -272,7 +272,7 @@ scikit-learn and XGBoost. Custom pipelines can use the same lifecycle API withou
 adding a framework dependency. Start with the
 [framework integration guide](docs/TRAINING_INTEGRATIONS.md).
 
-The wrappers observe calls explicitly routed through TradeGuard; they do not
+The wrappers observe calls explicitly routed through the legacy TradeGuard-compatible package; they do not
 patch arbitrary processes or infer hidden sample IDs. For CSV projects,
 record_partitions_from_frame() extracts IDs from the actual loaded split table,
 and Quick Audit independently recomputes each split digest from the registered
