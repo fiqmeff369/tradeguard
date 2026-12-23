@@ -44,6 +44,7 @@ all = ["onnx>=1.14", "onnxruntime>=1.16", "pytest>=7.4", "pytest-cov>=4.1", "str
 tradeguard = "tradeguard.cli:main"
 tradeguard-studio = "tradeguard.launcher:main"
 tradeguard-desktop = "tradeguard.desktop:main"
+tradeguard-web-connector = "tradeguard.web_connector:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
