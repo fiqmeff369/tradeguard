@@ -129,6 +129,13 @@ def test_all_five_web_audits_complete_in_real_browser():
                 b"2026-01-01T00:01:00Z,1.5,2,1,1.7,11\n"
             )
             run("ohlcv", "ohlcv.csv", ohlcv)
+            with page.expect_download() as download_info:
+                page.locator("#download-report").click()
+            report_download = download_info.value
+            assert report_download.suggested_filename == "alpha-fusion-tools-audit-report.json"
+            exported_report = json.loads(Path(report_download.path()).read_text(encoding="utf-8"))
+            assert exported_report["audit"] == "ohlcv"
+            assert len(exported_report["file"]["sha256"]) == 64
 
             mtf = (
                 b"decision_time,h1_available_at\n"
